@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { NotificationItem } from "@/lib/notifications";
 import ScrollHint from "@/components/ui/ScrollHint";
@@ -126,8 +127,42 @@ export default function NotificationCenter({
   const [anchor, setAnchor] = useState<{ top: number; right: number; left?: number } | null>(null);
 
   const [isOpen, setIsOpen] = useState(false);
-  const [notifications] = useState<NotificationItem[]>(initialNotifications);
+
+  /*
+   * The feed is the prop, not a copy of it (DEV-293).
+   *
+   * This was `useState(initialNotifications)`. `useState` reads its argument
+   * on the FIRST render only, and this component lives in the layout, so it is
+   * never unmounted while you move around the portal. The server recomputed
+   * the feed on every navigation and handed down a fresh array; the bell went
+   * on showing the snapshot taken when the tab was first opened. Nothing short
+   * of a full page reload could change it.
+   *
+   * That is why an office reply never reached the resident's bell and a
+   * resident's upload never reached the office's — the records were there all
+   * along, and the panel was simply frozen. It is also why the count and the
+   * list could disagree: `needsYouTotal` below already read the live prop.
+   */
+  const notifications = initialNotifications;
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
+  const router = useRouter();
+  const [refreshing, setRefreshing] = useState(false);
+
+  /*
+   * Pull the feed again. Next.js re-runs the layout's Server Component, which
+   * re-reads the notifications, and the new array arrives as a prop.
+   *
+   * Opening the bell does this on its own, so the panel is current the moment
+   * it is looked at; the button is for watching a slip come in while the panel
+   * is already open, and for making it obvious that the list can be refreshed
+   * at all. The spinner is held briefly either way — a refresh that returns
+   * identical data would otherwise look like nothing happened (user, 2026-12-05).
+   */
+  const refresh = () => {
+    setRefreshing(true);
+    router.refresh();
+    window.setTimeout(() => setRefreshing(false), 900);
+  };
   /*
    * Open on whichever tab has something to say. A resident with two overdue
    * bills should see them, not a chronological mixture they have to sift;
@@ -242,7 +277,12 @@ export default function NotificationCenter({
       <button
         ref={bellRef}
         type="button"
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          const next = !isOpen;
+          setIsOpen(next);
+          // Opening it pulls the feed, so what you look at is current.
+          if (next) refresh();
+        }}
         className="relative flex h-11 w-11 items-center justify-center text-on-surface-variant hover:text-white hover:bg-surface-variant rounded-full transition-all"
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
         aria-expanded={isOpen}
@@ -284,6 +324,20 @@ export default function NotificationCenter({
                     Mark all read
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={refresh}
+                  disabled={refreshing}
+                  aria-label="Check for new notifications"
+                  title="Check for new notifications"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-variant hover:text-white disabled:opacity-60"
+                >
+                  <span
+                    className={`material-symbols-outlined text-[18px] ${refreshing ? "animate-spin" : ""}`}
+                  >
+                    refresh
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}

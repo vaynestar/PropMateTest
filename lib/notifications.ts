@@ -163,6 +163,68 @@ export async function getAdminNotifications(): Promise<NotificationItem[]> {
       });
     });
 
+    /*
+     * 4b. A resident answered, or sent a photo (DEV-293).
+     *
+     * Reported: "i try resdient upload image, then admin wont notify for it as
+     * well." Correct, and wider than the upload — this feed had no
+     * `ticketComment` source at all, so NOTHING a resident wrote on an existing
+     * ticket reached the office. A photo arrives as a comment with an
+     * attachment, so it vanished the same way.
+     *
+     * DEV-286 fixed this in one direction only: the office replies, the
+     * resident is told. The mirror was never built, which is the worse half —
+     * the office is the side that has to act, and a resident answering "it is
+     * still leaking" was talking to nobody.
+     *
+     * Only non-internal comments by a non-admin, on tickets that are still
+     * open, since a reply on a closed ticket is not work waiting.
+     */
+    const residentReplies = await prisma.ticketComment.findMany({
+      where: {
+        is_internal: false,
+        author: { role: { not: "Admin" } },
+        created_at: { gte: new Date(now.getTime() - 7 * 86_400_000) },
+        ticket: { status: { notIn: ["Resolved", "Closed"] } },
+      },
+      orderBy: { created_at: "desc" },
+      take: 5,
+      select: {
+        comment_id: true,
+        message_text: true,
+        created_at: true,
+        author: { select: { user_name: true } },
+        _count: { select: { attachments: true } },
+        ticket: {
+          select: {
+            ticket_id: true,
+            ticket_no: true,
+            title: true,
+            lease: { select: { unit: { select: { unit_number: true } } } },
+          },
+        },
+      },
+    });
+    residentReplies.forEach((c) => {
+      const unit = c.ticket.lease?.unit?.unit_number ?? "Common area";
+      const photos = c._count.attachments;
+      const body = c.message_text.trim();
+      const shown = body.length > 120 ? `${body.slice(0, 119)}…` : body;
+      notifications.push({
+        id: `tktreply-${c.comment_id}`,
+        type: "TICKET",
+        title: `${c.author.user_name} replied: ${c.ticket.title}`,
+        message:
+          `Unit ${unit} · ${c.ticket.ticket_no ?? "ticket"}` +
+          (photos > 0 ? ` · ${photos} photo${photos > 1 ? "s" : ""}` : "") +
+          (shown ? ` · ${shown}` : ""),
+        timestamp: c.created_at,
+        isRead: false,
+        href: `/admin/maintenance/${c.ticket.ticket_id}`,
+        urgency: "NORMAL",
+      });
+    });
+
     // 5. Database Notifications for the current user
     if (user?.userId) {
       const dbNotifs = await prisma.notification.findMany({
