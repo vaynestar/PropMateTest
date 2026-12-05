@@ -1,5 +1,17 @@
 import prisma from "@/lib/prisma";
 import { OPEN_STATUSES } from "@/lib/ticket-states";
+import { todayDateMY } from "@/lib/short-date";
+
+/**
+ * The instant the current Malaysian day began, for filtering timestamp columns.
+ *
+ * `todayDateMY()` gives UTC midnight of the Malaysian calendar day, which is the
+ * right value for a `@db.Date` column but eight hours late for an instant. The
+ * Malaysian day actually starts at 16:00 UTC on the day before.
+ */
+function startOfTodayMY(): Date {
+  return new Date(todayDateMY().getTime() - 8 * 60 * 60 * 1000);
+}
 
 export type DashboardStats = {
   totalProperties: number;
@@ -167,12 +179,27 @@ export async function getDashboardStats(propertyId?: string): Promise<DashboardS
       _sum: { monthly_rent: true },
       where: { ...unitWhere, status: "Occupied" },
     }),
-    prisma.invoice.aggregate({
-      _sum: { total_amount: true },
+    /**
+     * "Collected today" — money the office actually confirmed today.
+     *
+     * This used to sum whole invoices where `status = "Paid"` and
+     * `modified_at >= startOfToday`. `modified_at` is `@updatedAt`, so it moves
+     * whenever a row is touched for any reason — editing an item, voiding and
+     * restoring, or any bulk write. Touch a year of settled invoices and the
+     * tile claimed every ringgit of them had been collected this morning. It
+     * also read the invoice total rather than what was paid, so a part payment
+     * counted in full.
+     *
+     * The payment is the fact, so sum the payments: accepted transactions whose
+     * review landed inside the Malaysian day. `reviewed_at` is stamped when the
+     * office accepts a slip, which is exactly the moment the money is counted.
+     */
+    prisma.paymentTransaction.aggregate({
+      _sum: { transaction_amount: true },
       where: {
-        status: "Paid",
-        lease: leaseWhere,
-        modified_at: { gte: startOfToday },
+        transaction_status: { in: ["Success", "Completed"] },
+        reviewed_at: { gte: startOfTodayMY() },
+        invoice: { lease: leaseWhere },
       },
     }),
     prisma.ticket.count({ where: { ...ticketWhere, status: { in: ["Open", "In Progress"] } } }),
@@ -300,7 +327,7 @@ export async function getDashboardStats(propertyId?: string): Promise<DashboardS
   const occupancyRate = totalUnits > 0 ? Math.round((occupiedUnits / totalUnits) * 100) : 0;
   const outstandingAmount = Number(outstandingAgg._sum.total_amount ?? 0);
   const monthlyRevenue = Number(monthlyRevenueAgg._sum.monthly_rent ?? 0);
-  const todayCollectedAmount = Number(todayPaidInvoices._sum.total_amount ?? 0);
+  const todayCollectedAmount = Number(todayPaidInvoices._sum.transaction_amount ?? 0);
 
   // Compile Financial Trend for Area/Line Chart
   const monthlyTrendMap: Record<string, { month: string; invoiced: number; collected: number }> = {};

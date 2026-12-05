@@ -39,6 +39,31 @@ type Ctx = {
 
 const share = (part: number, whole: number, pct: Ctx["pct"]) => (whole > 0 ? pct((part / whole) * 100) : "—");
 
+/**
+ * Shares of one whole, rounded so that they still add up to 100%.
+ *
+ * Rounding each row on its own is what a reader notices: arrears split 2,150 /
+ * 1,290 of 3,440 is 62.5% and 37.5%, which rounds to 63% and 38% — and the table
+ * then shows two numbers summing to 101% directly above a total row that says
+ * 100%. This apportions by largest remainder instead, so the printed figures and
+ * the printed total agree.
+ */
+function sharesOf(parts: number[], whole: number): string[] {
+  if (whole <= 0) return parts.map(() => "—");
+  const exact = parts.map((p) => (p / whole) * 100);
+  const floors = exact.map((n) => Math.floor(n));
+  let left = 100 - floors.reduce((s, n) => s + n, 0);
+  const order = exact
+    .map((n, i) => ({ i, rem: n - Math.floor(n) }))
+    .sort((a, b) => b.rem - a.rem);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    floors[i] += 1;
+    left -= 1;
+  }
+  return floors.map((n) => `${n}%`);
+}
+
 const time = (d: Date | string) =>
   new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
@@ -295,12 +320,13 @@ async function agedReceivables(c: Ctx): Promise<Loaded> {
       kind: "table",
       caption: "By age",
       head: ["Age bracket", "Amount", "Share of arrears"],
-      rows: [
-        ["Current (0–30 days)", c.money(buckets.current), share(buckets.current, total, c.pct)],
-        ["31–60 days", c.money(buckets.d30), share(buckets.d30, total, c.pct)],
-        ["61–90 days", c.money(buckets.d60), share(buckets.d60, total, c.pct)],
-        ["Over 90 days", c.money(buckets.d90), share(buckets.d90, total, c.pct)],
-      ],
+      rows: ((): string[][] => {
+        const amounts = [buckets.current, buckets.d30, buckets.d60, buckets.d90];
+        const pcts = sharesOf(amounts, total);
+        return ["Current (0–30 days)", "31–60 days", "61–90 days", "Over 90 days"].map(
+          (label, i) => [label, c.money(amounts[i]), pcts[i]]
+        );
+      })(),
       total: ["Total", c.money(total), "100%"],
     },
     {

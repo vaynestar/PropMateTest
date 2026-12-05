@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { optimizePhoto } from "@/lib/client/shrink-upload";
 import { FILE_TOO_LARGE_MESSAGE } from "@/lib/upload-limit";
 import { MAX_TICKET_PHOTOS, type TicketPhoto } from "@/lib/ticket-photos";
@@ -33,12 +33,28 @@ export default function TicketPhotoPicker({
     setLastReset(resetKey);
   }
 
-  const setBusyCount = (fn: (n: number) => number) =>
-    setBusy((n) => {
-      const next = fn(n);
-      onBusyChange?.(next > 0);
-      return next;
-    });
+  /**
+   * Tell the parent whether an upload is in flight.
+   *
+   * This used to call `onBusyChange` from inside the `setBusy` updater. An
+   * updater is a render-phase function and React re-runs it while rendering,
+   * so the parent's setState fired during this component's render:
+   *
+   *   Cannot update a component (`ResidentRaiseTicketForm`) while rendering a
+   *   different component (`TicketPhotoPicker`).
+   *
+   * In development that paints a red issue counter over the form. The fix is to
+   * keep the updater pure and notify the parent after the commit instead. The
+   * callback is held in a ref so a parent that passes an inline arrow function
+   * does not re-fire the effect on every render.
+   */
+  const notifyRef = useRef(onBusyChange);
+  notifyRef.current = onBusyChange;
+  useEffect(() => {
+    notifyRef.current?.(busy > 0);
+  }, [busy]);
+
+  const setBusyCount = (fn: (n: number) => number) => setBusy(fn);
 
   const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
