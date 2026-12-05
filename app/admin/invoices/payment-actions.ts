@@ -45,6 +45,16 @@ export async function reviewPaymentAction(
           )} still outstanding.`,
     };
   } catch (error) {
+    /*
+     * A failed review still revalidates (DEV-294).
+     *
+     * Revalidation only ran on success, so the one case that most needs it was
+     * the one case that did not get it: the office presses a row whose slip is
+     * already gone, is told so, and the row is still sitting there offering the
+     * same button. Refreshing here means the message and the list agree.
+     */
+    revalidatePath("/admin/invoices");
+    revalidatePath("/admin/billing");
     return { error: error instanceof Error ? error.message : "Couldn't save the review." };
   }
 }

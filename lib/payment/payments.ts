@@ -307,8 +307,35 @@ export async function reviewPaymentEvidence(input: {
       invoice: { select: { invoice_no: true, status: true, total_amount: true } },
     },
   });
-  if (!tx || tx.payment_method !== MANUAL_METHOD) throw new Error("Payment not found.");
-  if (tx.transaction_status !== "Pending") throw new Error("This payment has already been reviewed.");
+  /*
+   * The row the office clicked is gone (DEV-294).
+   *
+   * This said "Payment not found." — a developer's sentence that tells the
+   * person at the desk nothing about what to do. It is also reachable in
+   * ordinary use, because the invoice list is server-rendered and does not
+   * re-fetch on its own: the resident withdraws a slip, the office's list still
+   * shows "Check the slip", and pressing it looks up an id that no longer
+   * exists. Reported from the demo build: *"INV-202611-901 i try confirm slip
+   * but show payment not found"*.
+   *
+   * The vague wording is deliberate on the RESIDENT side of this file, where it
+   * stops one resident probing for another's transaction ids. An administrator
+   * is already authorised for every payment in the property, so there is
+   * nothing to protect here and no reason to be cryptic.
+   *
+   * `reviewPaymentAction` revalidates the invoice list when it sees this, so
+   * the stale row is gone by the time the message is read.
+   */
+  if (!tx || tx.payment_method !== MANUAL_METHOD) {
+    throw new Error(
+      "That slip is no longer waiting — the resident may have withdrawn it, or someone has already dealt with it. The list has been brought up to date."
+    );
+  }
+  if (tx.transaction_status !== "Pending") {
+    throw new Error(
+      `This slip was already ${tx.transaction_status === "Success" ? "accepted" : "reviewed"}. The list has been brought up to date.`
+    );
+  }
 
   const note = input.note.trim();
   const now = new Date();
