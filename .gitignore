@@ -39,3 +39,10 @@ next-env.d.ts
 
 # Playwright CLI session scratch (snapshots, screenshots)
 .playwright-cli/
+
+# one-off scripts: scratch belongs outside the repo (AGENTS.md Rule 2)
+/scratch/
+scratch_*.js
+scratch_*.ts
+alter_schema.js
+alter.ts
