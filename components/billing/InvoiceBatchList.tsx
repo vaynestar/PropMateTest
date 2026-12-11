@@ -481,6 +481,40 @@ export default function InvoiceBatchList({
         </div>
       </div>
 
+      {/*
+        Issue every draft on screen, without ticking anything first.
+
+        The bulk bar below already issues a selection, but it only exists once
+        boxes are ticked - so "issue the whole month I have just raised", the
+        commonest thing an office does after a run, began with thirty-four
+        clicks on checkboxes. This acts on exactly what the filters have left
+        on screen, which is why it names the count and sits beside the filters
+        rather than in the page header.
+
+        Hidden while a selection is live: two "Issue all" buttons meaning two
+        different sets is worse than one of them being missing.
+      */}
+      {draftsOnScreen.length > 0 && picked.size === 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5">
+          <p className="min-w-0 text-[13px] text-on-surface-variant">
+            <strong className="font-bold tabular-nums text-on-surface">{draftsOnScreen.length}</strong>{" "}
+            draft{draftsOnScreen.length === 1 ? " is" : "s are"} still unsent
+            {month === "ALL" ? "" : ` in ${month}`}
+            {stateFilter === "all" && !search ? "" : " here"}. Nobody has been billed for them yet.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              setConfirming({ kind: "issueMany", ids: draftsOnScreen.map((i) => i.invoice_id) })
+            }
+            className={BTN.primary}
+          >
+            <span className="material-symbols-outlined text-[18px]">send</span>
+            Issue all {draftsOnScreen.length}
+          </button>
+        </div>
+      )}
+
       {/* The bulk bar. Raising twelve invoices used to be followed by issuing
           them twelve times, through twelve browser confirm boxes. */}
       {pickedDrafts.length > 0 && (
