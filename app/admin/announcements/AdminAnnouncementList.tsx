@@ -15,6 +15,7 @@ import {
   updateAnnouncementStatus,
 } from "./actions";
 import { dayMonth } from "@/lib/short-date";
+import { rowOpenProps } from "@/components/admin/rowLink";
 
 interface PropertyOption {
   property_id: string;
@@ -81,6 +82,9 @@ export default function AdminAnnouncementList({
   const [isCreating, setIsCreating] = useState(false);
   const [editingItem, setEditingItem] = useState<AnnouncementRecord | null>(null);
   const [previewItem, setPreviewItem] = useState<AnnouncementRecord | null>(null);
+  /* Which card has its ⋯ menu open. The card itself is the edit gesture now,
+     so pin, archive and delete moved behind one overflow button (DEV-302). */
+  const [menuFor, setMenuFor] = useState<string | null>(null);
 
   // Filters State
   const [searchQuery, setSearchQuery] = useState("");
@@ -162,7 +166,19 @@ export default function AdminAnnouncementList({
   }, [announcements, propertyFilter, categoryFilter, priorityFilter, statusFilter, searchQuery]);
 
   // Actions
+  const openEditor = (item: AnnouncementRecord | null) => {
+    setMenuFor(null);
+    setIsCreating(item === null);
+    setEditingItem(item);
+  };
+
+  const closeEditor = () => {
+    setIsCreating(false);
+    setEditingItem(null);
+  };
+
   const handleTogglePin = (item: AnnouncementRecord) => {
+    setMenuFor(null);
     setUpdatingId(item.announcement_id);
     startTransition(async () => {
       await togglePinAnnouncement(item.announcement_id, item.is_pinned);
@@ -171,6 +187,7 @@ export default function AdminAnnouncementList({
   };
 
   const handleUpdateStatus = (announcementId: string, newStatus: string) => {
+    setMenuFor(null);
     setUpdatingId(announcementId);
     startTransition(async () => {
       await updateAnnouncementStatus(announcementId, newStatus);
@@ -179,6 +196,7 @@ export default function AdminAnnouncementList({
   };
 
   const handleDelete = (announcementId: string) => {
+    setMenuFor(null);
     if (!confirm("Are you sure you want to delete this announcement? This action cannot be undone.")) {
       return;
     }
@@ -211,6 +229,39 @@ export default function AdminAnnouncementList({
       </span>
     );
   };
+
+  /*
+   * Writing a notice is somewhere you go, not something that pops up.
+   *
+   * The form was a dialog over the list: a 1.35fr/1fr grid squeezed into
+   * max-w-4xl with its own scrollbar, so the notice body — the thing being
+   * written — got a box a few lines tall. Now the board steps aside and the
+   * editor has the page, the way /admin/leases/[id]/charges already works.
+   */
+  if (isCreating || editingItem) {
+    return (
+      <div className="space-y-3">
+        <button
+          type="button"
+          onClick={closeEditor}
+          className="pressable flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-semibold text-primary transition-colors hover:text-white"
+        >
+          <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+          All notices
+        </button>
+
+        <AdminAnnouncementForm
+          properties={properties}
+          defaultPropertyId={defaultPropertyId}
+          households={households}
+          propertyName={propertyName}
+          initialData={editingItem}
+          onSuccess={closeEditor}
+          onCancel={closeEditor}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -269,29 +320,6 @@ export default function AdminAnnouncementList({
         </div>
       </div>
 
-      {/* CREATE / EDIT FORM POPUP MODAL */}
-      {(isCreating || editingItem) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="w-full max-w-4xl dialog-h overflow-y-auto rounded-2xl animate-in zoom-in-95 duration-200 shadow-2xl">
-            <AdminAnnouncementForm
-              properties={properties}
-              defaultPropertyId={defaultPropertyId}
-              households={households}
-              propertyName={propertyName}
-              initialData={editingItem}
-              onSuccess={() => {
-                setIsCreating(false);
-                setEditingItem(null);
-              }}
-              onCancel={() => {
-                setIsCreating(false);
-                setEditingItem(null);
-              }}
-            />
-          </div>
-        </div>
-      )}
-
       {/* CONTROLS & MULTI-FILTER BAR */}
       <div className="bg-surface-container border border-outline-variant/60 rounded-2xl p-4 shadow-lg flex flex-col gap-3">
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
@@ -321,10 +349,7 @@ export default function AdminAnnouncementList({
           {/* New Announcement Action */}
           <button
             type="button"
-            onClick={() => {
-              setEditingItem(null);
-              setIsCreating(true);
-            }}
+            onClick={() => openEditor(null)}
             className="btn-primary px-4 py-2.5 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shrink-0 pressable"
           >
             <span className="material-symbols-outlined text-[18px]">add_circle</span>
@@ -436,189 +461,175 @@ export default function AdminAnnouncementList({
             return (
               <div
                 key={a.announcement_id}
-                className={`bg-surface-container border rounded-2xl p-5 shadow-md relative flex flex-col justify-between transition-all gap-4 ${
+                {...rowOpenProps(() => openEditor(a), `Edit announcement: ${a.title}`)}
+                className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border shadow-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
                   a.is_pinned
                     ? "border-amber-500/40 bg-[#161c2e]"
                     : a.priority === "Urgent"
                     ? "border-rose-500/40 bg-[#1a1520]"
-                    : "border-outline-variant/50 hover:border-primary/40"
-                }`}
+                    : "border-outline-variant/50 bg-surface-container"
+                } hover:border-primary/50`}
               >
-                {/* Header & Badges */}
-                <div className="flex flex-col gap-3">
-                  <div className="flex justify-between items-start gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {/* Pinned Tag */}
-                      {a.is_pinned && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold flex items-center gap-1">
-                          <span className="material-symbols-outlined text-[13px]">push_pin</span>
-                          Pinned
-                        </span>
-                      )}
-
-                      {/* Category Badge */}
-                      <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold flex items-center gap-1 ${catMeta.style}`}>
-                        <span className="material-symbols-outlined text-[13px]">{catMeta.icon}</span>
-                        {catMeta.label}
-                      </span>
-
-                      {/* Priority Badge */}
-                      {getPriorityBadge(a.priority)}
-                    </div>
-
-                    {/* Status Badge */}
-                    <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                        announcementState(a).chip
-                      }`}
-                    >
-                      {announcementState(a).label}
-                    </span>
-                  </div>
-
-                  {/* Title & Property Tag */}
-                  <div>
-                    <div className="text-[11px] text-on-surface-variant flex items-center gap-1 mb-1 font-medium">
-                      {/* "Audience: All" on every row, because nothing ever
-                          filtered by it (R23/D-27). */}
-                      <span>{a.property ? a.property.property_name : "All properties"}</span>
-                    </div>
-                    <h3
-                      className="text-base font-bold text-white leading-snug cursor-pointer hover:text-primary transition-colors line-clamp-2"
-                      onClick={() => setPreviewItem(a)}
-                    >
-                      {a.title}
-                    </h3>
-                  </div>
-
-                  {/* Cover. Drawn for every notice now, the default included,
-                      so the cards in a column are one height and the eye has a
-                      line to follow (DEV-255). */}
+                {/* Cover. Drawn for every notice, the default included, so the
+                    cards in a column are one height and the eye has a line to
+                    follow (DEV-255). It is the top of the card now rather than
+                    a bordered box in the middle of one (DEV-302). */}
+                <div className="relative">
                   <CoverThumb
                     src={a.image_url}
                     alt={a.title}
                     fallback={DEFAULT_ANNOUNCEMENT_COVER}
-                    className="h-32 w-full rounded-xl border border-outline-variant/40"
+                    className="h-32 w-full border-b border-outline-variant/40"
                   />
-
-                  {/* Body Content Snippet */}
-                  <p className="text-xs text-on-surface-variant line-clamp-3 leading-relaxed">
-                    {a.content}
-                  </p>
+                  <span
+                    className={`absolute left-2.5 top-2.5 rounded-full border px-2 py-0.5 text-[10px] font-bold backdrop-blur-sm ${
+                      announcementState(a).chip
+                    }`}
+                  >
+                    {announcementState(a).label}
+                  </span>
+                  {a.is_pinned && (
+                    <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200 backdrop-blur-sm">
+                      <span className="material-symbols-outlined text-[13px]">push_pin</span>
+                      Pinned
+                    </span>
+                  )}
                 </div>
 
-                {/* Footer Metadata & Actions */}
-                <div className="space-y-3 pt-3 border-t border-outline-variant/30 text-xs">
-                  <div className="flex justify-between items-center text-[11px] text-on-surface-variant font-medium">
-                    <span className="flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[14px]">calendar_month</span>
-                      {dayMonth(a.publish_date)} - {dayMonth(a.expiry_date, true)}
+                <div className="flex flex-1 flex-col gap-2.5 p-4">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${catMeta.style}`}>
+                      <span className="material-symbols-outlined text-[13px]">{catMeta.icon}</span>
+                      {catMeta.label}
                     </span>
+                    {getPriorityBadge(a.priority)}
+                  </div>
+
+                  {/* No longer a click target of its own. The whole card opens
+                      the editor, so a heading that quietly did something else
+                      was the bug — and as an <h3 onClick> it was unreachable
+                      by keyboard anyway. */}
+                  <h3 className="line-clamp-2 text-base font-bold leading-snug text-white">
+                    {a.title}
+                  </h3>
+
+                  <p className="line-clamp-2 text-xs leading-relaxed text-on-surface-variant">
+                    {a.content}
+                  </p>
+
+                  <div className="mt-auto flex items-center justify-between gap-2 pt-1 text-[11px] font-medium text-on-surface-variant">
+                    {/* "Audience: All" on every row, because nothing ever
+                        filtered by it (R23/D-27). */}
+                    <span className="truncate">{a.property ? a.property.property_name : "All properties"}</span>
                     {a.author && (
-                      <span className="truncate max-w-[120px]" title={a.author.user_name}>
+                      <span className="shrink-0 truncate max-w-[110px]" title={a.author.user_name}>
                         {a.author.user_name}
                       </span>
                     )}
                   </div>
+                </div>
 
-                  {/* Action Buttons */}
-                  <div className="flex items-center justify-between gap-1.5 pt-1">
-                    <div className="flex items-center gap-1">
-                      {/* Pin Button */}
+                <div className="flex items-center justify-between gap-2 border-t border-outline-variant/30 px-3 py-2">
+                  <span className="flex min-w-0 items-center gap-1 text-[11px] font-medium text-on-surface-variant">
+                    <span className="material-symbols-outlined text-[14px]">calendar_month</span>
+                    <span className="truncate">
+                      {dayMonth(a.publish_date)} to {dayMonth(a.expiry_date, true)}
+                    </span>
+                  </span>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    {/* The one hint that the card itself is the action. */}
+                    <span className="hidden items-center gap-1 pr-1 text-[11px] font-bold text-primary group-hover:flex">
+                      <span className="material-symbols-outlined text-[15px]">edit</span>
+                      Edit
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => setPreviewItem(a)}
+                      className="pressable flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-on-surface-variant transition-colors hover:border-outline-variant hover:bg-surface-container-highest hover:text-white"
+                      aria-label={`Preview what residents see: ${a.title}`}
+                      title="Preview what residents see"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">visibility</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setMenuFor(menuFor === a.announcement_id ? null : a.announcement_id)}
+                      disabled={isItemUpdating}
+                      aria-haspopup="menu"
+                      aria-expanded={menuFor === a.announcement_id}
+                      aria-label={`More actions for ${a.title}`}
+                      className="pressable flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-on-surface-variant transition-colors hover:border-outline-variant hover:bg-surface-container-highest hover:text-white disabled:opacity-50"
+                    >
+                      <span className={`material-symbols-outlined text-[18px] ${isItemUpdating ? "animate-spin" : ""}`}>
+                        {isItemUpdating ? "progress_activity" : "more_horiz"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {menuFor === a.announcement_id && (
+                  <>
+                    {/* A button, so rowOpenProps treats a click on it as a
+                        click on a control and does not also open the editor. */}
+                    <button
+                      type="button"
+                      aria-label="Close menu"
+                      onClick={() => setMenuFor(null)}
+                      className="fixed inset-0 z-20 cursor-default"
+                    />
+                    <div
+                      role="menu"
+                      className="absolute bottom-12 right-3 z-30 w-52 rounded-xl border border-outline-variant bg-surface-container-highest p-1.5 shadow-2xl"
+                    >
                       <button
                         type="button"
+                        role="menuitem"
                         onClick={() => handleTogglePin(a)}
-                        disabled={isItemUpdating}
-                        className={`p-1.5 rounded-lg border transition-colors disabled:opacity-50 ${
-                          a.is_pinned
-                            ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-                            : "bg-surface-container-high text-on-surface-variant border-outline-variant hover:text-white"
-                        }`}
-                        title={a.is_pinned ? "Unpin from top" : "Pin to top"}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-on-surface transition-colors hover:bg-surface-variant"
                       >
-                        <span className={`material-symbols-outlined text-[16px] ${isItemUpdating ? "animate-spin" : ""}`}>
-                          {isItemUpdating ? "progress_activity" : "push_pin"}
-                        </span>
+                        <span className="material-symbols-outlined text-[18px]">push_pin</span>
+                        {a.is_pinned ? "Unpin" : "Pin to the top"}
                       </button>
 
-                      {/* View Reader */}
-                      <button
-                        type="button"
-                        onClick={() => setPreviewItem(a)}
-                        className="p-1.5 rounded-lg bg-surface-container-high text-on-surface-variant border border-outline-variant hover:text-white transition-colors"
-                        title="Read Full Notice"
-                      >
-                        <span className="material-symbols-outlined text-[16px]">visibility</span>
-                      </button>
-
-                      {/* Edit Button */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCreating(false);
-                          setEditingItem(a);
-                        }}
-                        className="p-1.5 rounded-lg bg-surface-container-high text-on-surface-variant border border-outline-variant hover:text-primary transition-colors"
-                        title="Edit Announcement"
-                      >
-                        <span className="material-symbols-outlined text-[16px]">edit</span>
-                      </button>
-                    </div>
-
-                    {/* Status & Delete */}
-                    <div className="flex items-center gap-1">
                       {a.status === "Published" ? (
                         <button
                           type="button"
+                          role="menuitem"
                           onClick={() => handleUpdateStatus(a.announcement_id, "Archived")}
-                          disabled={isItemUpdating}
-                          className="px-2.5 py-1 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-white text-[11px] font-medium border border-outline-variant flex items-center gap-1 transition-all disabled:opacity-50"
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-on-surface transition-colors hover:bg-surface-variant"
                         >
-                          {isItemUpdating ? (
-                            <>
-                              <span className="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
-                              <span>Archiving...</span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="material-symbols-outlined text-[13px]">archive</span>
-                              <span>Archive</span>
-                            </>
-                          )}
+                          <span className="material-symbols-outlined text-[18px]">archive</span>
+                          Archive it
                         </button>
                       ) : (
                         <button
                           type="button"
+                          role="menuitem"
                           onClick={() => handleUpdateStatus(a.announcement_id, "Published")}
-                          disabled={isItemUpdating}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 text-[11px] font-semibold border border-emerald-500/40 flex items-center gap-1 transition-all disabled:opacity-50"
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/15"
                         >
-                          {isItemUpdating ? (
-                            <>
-                              <span className="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
-                              <span>Publishing...</span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="material-symbols-outlined text-[13px]">send</span>
-                              <span>Publish</span>
-                            </>
-                          )}
+                          <span className="material-symbols-outlined text-[18px]">send</span>
+                          Publish
                         </button>
                       )}
 
+                      <hr className="my-1 border-outline-variant/60" />
+
                       <button
                         type="button"
+                        role="menuitem"
                         onClick={() => handleDelete(a.announcement_id)}
-                        disabled={isItemUpdating}
-                        className="p-1.5 rounded-lg bg-rose-500/10 text-rose-300 border border-rose-500/20 hover:bg-rose-500/20 transition-colors disabled:opacity-50"
-                        title="Delete Announcement"
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/15"
                       >
-                        <span className="material-symbols-outlined text-[16px]">delete</span>
+                        <span className="material-symbols-outlined text-[18px]">delete</span>
+                        Delete
                       </button>
                     </div>
-                  </div>
-                </div>
+                  </>
+                )}
               </div>
             );
           })}
@@ -647,7 +658,8 @@ export default function AdminAnnouncementList({
                 return (
                   <tr
                     key={a.announcement_id}
-                    className={`hover:bg-surface-container-high/40 transition-colors ${
+                    {...rowOpenProps(() => openEditor(a), `Edit announcement: ${a.title}`)}
+                    className={`cursor-pointer transition-colors hover:bg-surface-container-high/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
                       a.is_pinned ? "bg-amber-500/5" : ""
                     }`}
                   >
@@ -671,8 +683,7 @@ export default function AdminAnnouncementList({
                               </span>
                             )}
                             <span
-                              className="font-bold text-white hover:text-primary cursor-pointer max-w-xs truncate block"
-                              onClick={() => setPreviewItem(a)}
+                              className="block max-w-xs truncate font-bold text-white"
                               title={a.title}
                             >
                               {a.title}
@@ -723,7 +734,7 @@ export default function AdminAnnouncementList({
                             onClick={() => handleUpdateStatus(a.announcement_id, "Archived")}
                             disabled={isItemUpdating}
                             className="px-2 py-1 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-white text-[11px] font-medium border border-outline-variant flex items-center gap-1 transition-all disabled:opacity-50"
-                            title="Archive notice"
+                            title="Archive it"
                           >
                             {isItemUpdating ? (
                               <span className="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
@@ -768,20 +779,10 @@ export default function AdminAnnouncementList({
                           type="button"
                           onClick={() => setPreviewItem(a)}
                           className="p-1 rounded-lg bg-surface-container-high border border-outline-variant hover:text-white"
-                          title="Read"
+                          aria-label={`Preview what residents see: ${a.title}`}
+                          title="Preview what residents see"
                         >
                           <span className="material-symbols-outlined text-[15px]">visibility</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsCreating(false);
-                            setEditingItem(a);
-                          }}
-                          className="p-1 rounded-lg bg-surface-container-high border border-outline-variant hover:text-primary"
-                          title="Edit"
-                        >
-                          <span className="material-symbols-outlined text-[15px]">edit</span>
                         </button>
                         <button
                           type="button"

@@ -268,7 +268,7 @@ export default function AdminAnnouncementForm({
               ? "Goes up on its publish date."
               : status === "Draft"
               ? "Not visible to residents."
-              : "Taken off the board."}
+              : "Residents no longer see it."}
           </span>
         </div>
       </div>
