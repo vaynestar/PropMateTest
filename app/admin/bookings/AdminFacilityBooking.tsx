@@ -8,6 +8,7 @@ import BookingResultModal from "@/components/facilities/BookingResultModal";
 import BookingSummaryPanel, { type ClashKind } from "@/components/facilities/BookingSummaryPanel";
 import { useLiveSlots, checkedLabel } from "@/components/facilities/useLiveSlots";
 import { closedDayList, closureLabel, hasClosure } from "@/lib/facility-closure";
+import { parseOperationDays } from "@/lib/operation-days";
 
 type Facility = {
   facility_id: string;
@@ -76,9 +77,14 @@ function dateToISO(d: Date): string {
 }
 function nextOpenDates(openDays: Set<number>, count = 10): Date[] {
   const out: Date[] = [];
+  if (openDays.size === 0) return out;
   const d = new Date();
   d.setHours(0, 0, 0, 0);
-  while (out.length < count) {
+  // Bounded. This was `while (out.length < count)`, and an operation_days
+  // value it could not parse left the set empty, so the scan ran forever and
+  // froze the tab. Fourteen weeks is further ahead than any facility is
+  // bookable, and an empty set now leaves before the loop at all.
+  for (let i = 0; i < 98 && out.length < count; i++) {
     if (openDays.has(jsDayToMonFirst(d.getDay()))) out.push(new Date(d));
     d.setDate(d.getDate() + 1);
   }
@@ -218,12 +224,7 @@ function BookingCard({
 
   const openDays = useMemo(
     () =>
-      new Set(
-        facility.operation_days
-          .split(",")
-          .map((d) => Number(d.trim()))
-          .filter((n) => n >= 1 && n <= 7)
-      ),
+      new Set(parseOperationDays(facility.operation_days)),
     [facility.operation_days]
   );
 

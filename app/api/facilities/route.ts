@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getSessionUser } from "@/lib/auth";
+import { normaliseOperationDays } from "@/lib/operation-days";
 import {
   createFacility,
   deleteFacility,
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
         is_bookable:
           body.is_bookable === undefined ? true : Boolean(body.is_bookable),
         operation_days: body.operation_days
-          ? String(body.operation_days)
+          ? normaliseOperationDays(String(body.operation_days))
           : undefined,
         open_time: body.open_time ? String(body.open_time) : undefined,
         close_time: body.close_time ? String(body.close_time) : undefined,
@@ -95,7 +96,7 @@ export async function PATCH(request: Request) {
         is_bookable:
           body.is_bookable === undefined ? undefined : Boolean(body.is_bookable),
         operation_days: body.operation_days
-          ? String(body.operation_days)
+          ? normaliseOperationDays(String(body.operation_days))
           : undefined,
         open_time: body.open_time ? String(body.open_time) : undefined,
         close_time: body.close_time ? String(body.close_time) : undefined,

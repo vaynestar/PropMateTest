@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { normaliseOperationDays } from "@/lib/operation-days";
 
 export type FacilityInput = {
   property_id: string;
@@ -68,7 +69,9 @@ export async function createFacility(input: FacilityInput, createdBy?: string) {
     throw new Error("Closing time must be after opening time");
   }
 
-  const opDays = input.operation_days?.trim() ? input.operation_days : "1,2,3,4,5,6,7";
+  // Normalised on the way in, so a caller passing day names cannot write a
+  // row the readers will not understand.
+  const opDays = normaliseOperationDays(input.operation_days);
 
   return prisma.facility.create({
     data: {

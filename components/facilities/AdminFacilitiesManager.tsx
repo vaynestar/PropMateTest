@@ -6,6 +6,7 @@ import CoverThumb, { DEFAULT_FACILITY_COVER } from "@/components/ui/CoverThumb";
 import FacilityServiceTable, { serviceState, type ServiceRow } from "./FacilityServiceTable";
 import ExpandableForm, { useCloseForm } from "@/components/layout/ExpandableForm";
 import { todayISOMY } from "@/lib/short-date";
+import { parseOperationDays } from "@/lib/operation-days";
 import FacilityTypeCombobox from "@/components/facilities/FacilityTypeCombobox";
 import {
   addFacilityAction,
@@ -53,7 +54,7 @@ function CloseBridge({ onReady }: { onReady: (close: () => void) => void }) {
  * run collapses to a range, and the full week says so in two words.
  */
 function formatOpenDays(days: string[]): string {
-  const nums = days.map(Number).filter((n) => n >= 1 && n <= 7).sort((a, b) => a - b);
+  const nums = parseOperationDays(days.join(","));
   if (nums.length === 0) return "—";
   if (nums.length === 7) return "Every day";
   const label = (n: number) => WEEKDAYS.find((w) => w.value === n)?.label ?? "";
@@ -1036,7 +1037,10 @@ export default function AdminFacilitiesManager({
         {filteredFacilities.map((f) => {
           const isMaintenance = f?.facility_status === "Maintenance";
           const propertyName = f?.property?.property_name || "General Property";
-          const opDaysList = (f?.operation_days || "1,2,3,4,5,6,7").split(",");
+          // Parsed, not split: the card read "—" over the four facilities that
+          // store day names, and the edit form opened with every day unticked,
+          // so saving without touching them would have closed the facility.
+          const opDaysList = parseOperationDays(f?.operation_days).map(String);
           const totalBookingsCount = f?._count?.bookings ?? 0;
           const isDeletingThis = deletingId === f.facility_id;
           const isUpdatingThis = updatingId === f.facility_id;
@@ -1314,7 +1318,7 @@ export default function AdminFacilitiesManager({
       {editingFacility &&
         (() => {
           const ef = editingFacility;
-          const editOpDays = (ef.operation_days || "1,2,3,4,5,6,7").split(",");
+          const editOpDays = parseOperationDays(ef.operation_days).map(String);
           const isSavingEdit = updatingId === ef.facility_id;
           return (
             <div

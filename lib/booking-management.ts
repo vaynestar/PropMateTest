@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { closureBlocks, closureLabel } from "@/lib/facility-closure";
 import type { BookingStatusKey } from "@/lib/booking-status";
 import { bookingInstant, toMinutes, todayMY, weekdayMY } from "@/lib/booking-time";
+import { parseOperationDays } from "@/lib/operation-days";
 
 export async function listBookings(facilityId?: string) {
   return prisma.booking.findMany({
@@ -71,7 +72,10 @@ function checkFacilityRules(
   end: number
 ) {
   const day = weekdayMY(bookingDate);
-  const open = facility.operation_days.split(",").map((d) => Number(d.trim()));
+  // Shared parser: this read the column with Number(), so the four facilities
+  // that store day names looked closed every day and no booking on them could
+  // ever be accepted here.
+  const open = parseOperationDays(facility.operation_days);
   if (!open.includes(day)) {
     throw new Error(`${facility.facility_name} is closed on ${DAY_NAMES[day]}.`);
   }

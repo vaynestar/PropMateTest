@@ -9,6 +9,7 @@ import BookingResultModal from "@/components/facilities/BookingResultModal";
 import BookingSummaryPanel, { type ClashKind } from "@/components/facilities/BookingSummaryPanel";
 import { useLiveSlots, checkedLabel } from "@/components/facilities/useLiveSlots";
 import { getFacilityAccentColor } from "@/lib/facility-colors";
+import { parseOperationDays, operationDaysLabel } from "@/lib/operation-days";
 
 type Facility = {
   facility_id: string;
@@ -55,27 +56,18 @@ function dateToISO(d: Date): string {
 }
 function nextOpenDates(openDays: Set<number>, count = 10): Date[] {
   const out: Date[] = [];
+  if (openDays.size === 0) return out;
   const d = new Date();
   d.setHours(0, 0, 0, 0);
-  while (out.length < count) {
+  // Bounded. This was `while (out.length < count)`, and an operation_days
+  // value it could not parse left the set empty, so the scan ran forever and
+  // froze the tab. Fourteen weeks is further ahead than any facility is
+  // bookable, and an empty set now leaves before the loop at all.
+  for (let i = 0; i < 98 && out.length < count; i++) {
     if (openDays.has(jsDayToMonFirst(d.getDay()))) out.push(new Date(d));
     d.setDate(d.getDate() + 1);
   }
   return out;
-}
-
-const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-/** "1,2,3,4,5,6,7" -> "Every day"; "1,2,3,4,5" -> "Mon – Fri"; else "Mon, Wed, Fri". */
-function openDaysLabel(days: string): string {
-  const set = Array.from(
-    new Set(days.split(",").map((d) => Number(d.trim())).filter((n) => n >= 1 && n <= 7))
-  ).sort((a, b) => a - b);
-  if (set.length === 7) return "Every day";
-  if (set.length === 0) return "Closed";
-  const contiguous = set.every((d, i) => i === 0 || d === set[i - 1] + 1);
-  if (contiguous && set.length > 2) return `${DAY_NAMES[set[0] - 1]} – ${DAY_NAMES[set[set.length - 1] - 1]}`;
-  return set.map((d) => DAY_NAMES[d - 1]).join(", ");
 }
 
 function clock12(min: number): string {
@@ -185,7 +177,7 @@ export default function FacilityBooking({
                       <span className="material-symbols-outlined text-[16px] text-primary">schedule</span>
                       {f.open_time} – {f.close_time}
                     </p>
-                    <p className="text-[11px] text-on-surface-variant truncate">{openDaysLabel(f.operation_days)}</p>
+                    <p className="text-[11px] text-on-surface-variant truncate">{operationDaysLabel(f.operation_days)}</p>
                   </div>
                   <span
                     className={`shrink-0 px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-1.5 transition-colors ${
@@ -250,7 +242,7 @@ export default function FacilityBooking({
               </button>
             </div>
             <div className="overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-5">
-              <BookingCard facility={selected} slots={slots} />
+              <BookingCard key={selected.facility_id} facility={selected} slots={slots} />
             </div>
           </div>
         </div>
@@ -260,14 +252,30 @@ export default function FacilityBooking({
 }
 
 function BookingCard({ facility, slots }: { facility: Facility; slots: Slot[] }) {
+  /*
+   * No open day means no date to start the form on, and `openDates[0]` was
+   * read without checking - `dateToISO(undefined)` throws. Say so instead.
+   * Mounted by facility id below, so this early return cannot change the hook
+   * order of a form that is already open.
+   */
+  if (parseOperationDays(facility.operation_days).length === 0) {
+    return (
+      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
+        <p className="text-sm font-bold text-amber-200">Not open for booking</p>
+        <p className="mt-1 text-sm text-on-surface-variant">
+          {facility.facility_name} has no opening days set. The management office has to set them
+          before it can be booked.
+        </p>
+      </div>
+    );
+  }
+  return <BookingForm facility={facility} slots={slots} />;
+}
+
+function BookingForm({ facility, slots }: { facility: Facility; slots: Slot[] }) {
   const openDays = useMemo(
     () =>
-      new Set(
-        facility.operation_days
-          .split(",")
-          .map((d) => Number(d.trim()))
-          .filter((n) => n >= 1 && n <= 7)
-      ),
+      new Set(parseOperationDays(facility.operation_days)),
     [facility.operation_days]
   );
 
@@ -506,7 +514,7 @@ function BookingCard({ facility, slots }: { facility: Facility; slots: Slot[] })
         <div className="min-w-0">
           <p className="text-base font-bold text-on-surface break-words leading-tight">Book {facility.facility_name}</p>
           <p className="text-xs text-on-surface/80">
-            Open {facility.open_time} – {facility.close_time} · {openDaysLabel(facility.operation_days)}
+            Open {facility.open_time} – {facility.close_time} · {operationDaysLabel(facility.operation_days)}
             {facility.max_booking_hours ? ` · up to ${facility.max_booking_hours} h` : ""}
           </p>
         </div>
