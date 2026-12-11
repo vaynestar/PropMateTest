@@ -112,11 +112,25 @@ function InlineStatusSelector({
       >
         {UNIT_STATUS_ORDER.map((key) => {
           const opt = UNIT_STATUSES[key];
-          const blocked = key === "Occupied" && !isLeased;
+          /*
+           * Two statuses are not free to pick:
+           *
+           *  - **Occupied** needs a tenancy to be occupied by.
+           *  - **Vacant** is impossible while somebody is living there. The
+           *    server refuses it too; disabling it here means the admin is
+           *    told before they commit rather than after.
+           *
+           * Repair and Not Available stay available on an occupied unit — a
+           * flat can be under repair with the resident still in it.
+           */
+          const blocked =
+            (key === "Occupied" && !isLeased) || (key === "Vacant" && isLeased);
+          const why =
+            key === "Occupied" ? " — needs a tenancy" : " — end the tenancy first";
           return (
             <option key={key} value={key} disabled={blocked} className={opt.option}>
               {opt.label}
-              {blocked ? " — needs a lease" : ""}
+              {blocked ? why : ""}
             </option>
           );
         })}
@@ -1052,8 +1066,18 @@ export default function UnitsClient({
                             <span className="text-on-surface-variant/50">—</span>
                           )}
                         </td>
+                        {/* The status is changed from here, not only from the
+                            floor view's cards (user: "if i click the status
+                            should allow me to direct drop down and choose
+                            other status"). `rowOpenProps` already lets a
+                            <select> swallow its own click, so changing the
+                            status does not also open the unit. */}
                         <td className={TABLE.td}>
-                          <StatusBadge status={u.status} variant="unit" />
+                          <InlineStatusSelector
+                            unit={u}
+                            status={u.status}
+                            onSelect={(next) => handleStatusChange(u.unit_id, next)}
+                          />
                         </td>
                         <td className={TABLE.tdNum + " whitespace-nowrap"}>
                           {owes > 0 ? (

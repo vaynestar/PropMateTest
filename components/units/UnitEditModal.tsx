@@ -204,7 +204,12 @@ export default function UnitEditModal({
                   onChange={(e) => setSelectedStatus(e.target.value)}
                   className="w-full rounded-xl bg-surface-container-high border border-outline-variant/60 px-3.5 py-2.5 text-xs text-white outline-none focus:border-primary transition-all"
                 >
-                  <option value="Vacant" className="bg-surface-container-high text-white">Vacant (Available)</option>
+                  {/* Vacant is impossible while somebody is living here. The
+                      server refuses it as well; disabling it tells the admin
+                      before they press Save instead of after. */}
+                  <option value="Vacant" disabled={hasActiveLease} className="bg-surface-container-high text-white">
+                    Vacant {hasActiveLease ? "(End the tenancy first)" : "(Available)"}
+                  </option>
                   <option value="Occupied" disabled={!hasActiveLease} className="bg-surface-container-high text-white">
                     Occupied {hasActiveLease ? "(Leased)" : "(Requires Active Lease)"}
                   </option>

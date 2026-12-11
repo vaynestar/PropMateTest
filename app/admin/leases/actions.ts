@@ -59,6 +59,13 @@ export async function adminUpdateLease(state: any, formData: FormData) {
 
     revalidatePath("/admin/leases");
     revalidatePath("/admin/tenants");
+    /*
+     * The dates are now edited from the tenancy's own page as well, and
+     * `updateLease` moves the unit's status with them — so both of those have
+     * to be refreshed, not just the list this action used to be called from.
+     */
+    revalidatePath(`/admin/leases/${lease_id}/charges`);
+    revalidatePath("/admin/units");
     return { success: true };
   } catch (error: any) {
     return { error: error.message };

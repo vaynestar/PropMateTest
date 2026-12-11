@@ -5,6 +5,33 @@ import { requireUser } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { createUnit, updateUnit, deleteUnit } from "@/lib/unit-management";
 
+/**
+ * A unit with somebody living in it cannot be marked Vacant.
+ *
+ * Before this guard the change was accepted and written, and then `listUnits`
+ * silently flipped it back to Occupied on the next page load, because that
+ * function reconciles unit status against active tenancies. So the admin saw
+ * the save succeed and the old value return, with nothing to explain why —
+ * worse than a refusal, because it reads as the save having been lost.
+ *
+ * Vacant is the only status this blocks. Repair and Not Available are
+ * legitimate on an occupied unit: a lift or an air-conditioner can be out of
+ * service while the resident is still living there.
+ */
+async function assertVacatable(unitId: string, status: string) {
+  if (status !== "Vacant") return;
+
+  const lease = await prisma.tenantLease.findFirst({
+    where: { unit_id: unitId, status: "Active" },
+    select: { tenant: { select: { user_name: true } }, unit: { select: { unit_number: true } } },
+  });
+  if (!lease) return;
+
+  throw new Error(
+    `${lease.unit.unit_number} still has an active tenancy — ${lease.tenant.user_name} is living there. End the tenancy first, from Tenancies, and the unit becomes vacant on its own.`
+  );
+}
+
 export async function addUnit(state: any, formData: FormData) {
   try {
     await requireUser(["Admin"]);
@@ -86,6 +113,10 @@ export async function updateUnitAction(state: any, formData: FormData) {
     const monthly_rent = String(formData.get("monthly_rent") || "0");
     const status = String(formData.get("status") || "Vacant");
 
+    // The edit modal can set the status too, so it needs the same guard as the
+    // inline selector — otherwise the rule is enforced on one route only.
+    await assertVacatable(unit_id, status);
+
     await updateUnit({
       unit_id,
       property_id,
@@ -138,6 +169,8 @@ export async function updateUnitStatusAction(state: any, formData: FormData) {
         throw new Error("Unit cannot be marked as Occupied without an active lease. Please create a lease for this unit.");
       }
     }
+
+    await assertVacatable(unitId, status);
 
     await prisma.unit.update({
       where: { unit_id: unitId },

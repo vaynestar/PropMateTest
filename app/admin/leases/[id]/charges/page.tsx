@@ -5,7 +5,9 @@ import { isUuid } from "@/lib/uuid";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import AddLeaseChargeForm from "./AddLeaseChargeForm";
+import LeaseDatesForm from "./LeaseDatesForm";
 import { removeLeaseChargeAction } from "./actions";
+import { isoDateMY } from "@/lib/short-date";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +94,26 @@ export default async function LeaseChargesPage({ params }: { params: Promise<{ i
           </div>
         </div>
       </div>
+
+      {/*
+        The dates come first: they decide whether this tenancy is running at
+        all, and the charges below only mean anything while it is.
+
+        `move_in_date` / `move_out_date` are `@db.Date`, which Prisma hands
+        back as UTC midnight of the Malaysian day — so the ISO string for the
+        date input goes through `isoDateMY`, not `toISOString().slice(0, 10)`
+        (AGENTS.md, Malaysian-date convention).
+      */}
+      <LeaseDatesForm
+        lease={{
+          lease_id: lease.lease_id,
+          move_in_date: lease.move_in_date ? isoDateMY(lease.move_in_date) : null,
+          move_out_date: lease.move_out_date ? isoDateMY(lease.move_out_date) : null,
+          status: lease.status,
+          unit_number: lease.unit.unit_number,
+          tenant_name: lease.tenant.user_name,
+        }}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 glass-card rounded-xl p-0 overflow-hidden">
