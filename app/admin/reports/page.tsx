@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/auth";
-import { getReportsData, DateRangeKey } from "@/lib/reports";
+import { getReportsData, resolveReportWindow, isDateRangeKey, DateRangeKey } from "@/lib/reports";
 import AdminReportsClient from "./AdminReportsClient";
 import { getActivePropertyId } from "@/lib/property-context.server";
 
@@ -9,6 +9,8 @@ interface AdminReportsPageProps {
   searchParams: Promise<{
     propertyId?: string;
     dateRange?: string;
+    from?: string;
+    to?: string;
   }>;
 }
 
@@ -26,9 +28,17 @@ export default async function AdminReportsPage({ searchParams }: AdminReportsPag
   const propertyId = resolvedParams.propertyId
     ? resolvedParams.propertyId
     : (await getActivePropertyId()) ?? "ALL";
-  const dateRange = (resolvedParams.dateRange || "ytd") as DateRangeKey;
+  const asked = (isDateRangeKey(resolvedParams.dateRange) ? resolvedParams.dateRange : "ytd") as DateRangeKey;
+  const from = resolvedParams.from ?? null;
+  const to = resolvedParams.to ?? null;
 
-  const reportData = await getReportsData(propertyId, dateRange);
+  /*
+   * A custom range that does not parse falls back to year to date inside
+   * resolveReportWindow. The screen must label what was counted, not what was
+   * typed, so it takes the resolved key rather than the one in the URL.
+   */
+  const { dateRange } = resolveReportWindow(asked, from, to);
+  const reportData = await getReportsData(propertyId, asked, from, to);
 
   return (
     <div className="mx-auto max-w-[1400px]">
@@ -36,6 +46,8 @@ export default async function AdminReportsPage({ searchParams }: AdminReportsPag
         data={reportData}
         currentPropertyId={propertyId}
         currentDateRange={dateRange}
+        currentFrom={dateRange === "custom" ? from : null}
+        currentTo={dateRange === "custom" ? to : null}
       />
     </div>
   );

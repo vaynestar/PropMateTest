@@ -18,15 +18,23 @@ export default function ReportShelf({
   propertyId,
   dateRange,
   rangeLabel,
+  from = null,
+  to = null,
 }: {
   propertyId: string;
   dateRange: string;
   rangeLabel: string;
+  from?: string | null;
+  to?: string | null;
 }) {
   const href = (slug: string) => {
     const p = new URLSearchParams();
     if (propertyId !== "ALL") p.set("propertyId", propertyId);
     if (dateRange !== "ytd") p.set("dateRange", dateRange);
+    if (dateRange === "custom" && from && to) {
+      p.set("from", from);
+      p.set("to", to);
+    }
     const q = p.toString();
     return `/print/report/${slug}${q ? `?${q}` : ""}`;
   };

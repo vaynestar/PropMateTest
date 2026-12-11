@@ -1,27 +1,84 @@
 import prisma from "@/lib/prisma";
 
-export type DateRangeKey = "30d" | "quarter" | "ytd" | "all";
+export type DateRangeKey = "30d" | "quarter" | "ytd" | "all" | "custom";
 
-export function getDateRangeBoundary(dateRange: DateRangeKey): Date | null {
-  const now = new Date();
-  if (dateRange === "30d") {
-    const d = new Date();
-    d.setDate(now.getDate() - 30);
-    return d;
-  }
-  if (dateRange === "quarter") {
-    const d = new Date();
-    d.setDate(now.getDate() - 90);
-    return d;
-  }
-  if (dateRange === "ytd") {
-    return new Date(now.getFullYear(), 0, 1);
-  }
-  return null;
+export const DATE_RANGE_KEYS: DateRangeKey[] = ["30d", "quarter", "ytd", "all", "custom"];
+
+export function isDateRangeKey(value: unknown): value is DateRangeKey {
+  return typeof value === "string" && (DATE_RANGE_KEYS as string[]).includes(value);
 }
 
-export async function getReportsData(propertyId: string = "ALL", dateRange: DateRangeKey = "ytd") {
-  const startDate = getDateRangeBoundary(dateRange);
+/**
+ * A Prisma filter for a date column, or null for "no limit".
+ *
+ * Every window is half-open: `gte` the first day, `lt` the day AFTER the last
+ * one. That matters because these five columns are not the same type —
+ * `invoice_date`, `payment_date` and `booking_date` are `@db.Date` (UTC
+ * midnight of the Malaysian day) while `created_at` is a full `DateTime`. An
+ * inclusive `lte: <last day>` would silently drop every ticket and visitor
+ * logged after midnight on the closing day, which is all of them. `lt: <next
+ * day>` is correct for both.
+ */
+export type ReportWindow = { gte?: Date; lt?: Date };
+
+/** `YYYY-MM-DD` to the UTC midnight that stands for that Malaysian day. */
+function parseDayMY(value?: string | null): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const d = new Date(`${value}T00:00:00.000Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
+
+/**
+ * The window a report counts over.
+ *
+ * `custom` is the only key with an end: the four presets all run to now, which
+ * is why the printed coverage line used to read "… – today" for every one of
+ * them. A custom range with a missing, malformed or backwards pair is not an
+ * error the admin should have to read — it falls back to year to date, and the
+ * returned `dateRange` says so, so the caller labels what it actually counted
+ * rather than what was asked for.
+ */
+export function resolveReportWindow(
+  dateRange: DateRangeKey = "ytd",
+  from?: string | null,
+  to?: string | null
+): { dateRange: DateRangeKey; start: Date | null; endExclusive: Date | null; filter: ReportWindow | null } {
+  if (dateRange === "custom") {
+    const start = parseDayMY(from);
+    const last = parseDayMY(to);
+    if (start && last && start.getTime() <= last.getTime()) {
+      const endExclusive = addDays(last, 1);
+      return { dateRange: "custom", start, endExclusive, filter: { gte: start, lt: endExclusive } };
+    }
+    dateRange = "ytd";
+  }
+
+  const now = new Date();
+  let start: Date | null = null;
+  if (dateRange === "30d") start = addDays(now, -30);
+  else if (dateRange === "quarter") start = addDays(now, -90);
+  else if (dateRange === "ytd") start = new Date(now.getFullYear(), 0, 1);
+
+  return { dateRange, start, endExclusive: null, filter: start ? { gte: start } : null };
+}
+
+export function getDateRangeBoundary(
+  dateRange: DateRangeKey,
+  from?: string | null,
+  to?: string | null
+): Date | null {
+  return resolveReportWindow(dateRange, from, to).start;
+}
+
+export async function getReportsData(
+  propertyId: string = "ALL",
+  dateRange: DateRangeKey = "ytd",
+  from?: string | null,
+  to?: string | null
+) {
+  const window = resolveReportWindow(dateRange, from, to).filter;
 
   // Property filter predicate helpers
   const propertyWhere = propertyId !== "ALL" ? { property_id: propertyId } : {};
@@ -86,8 +143,8 @@ export async function getReportsData(propertyId: string = "ALL", dateRange: Date
   const invoiceWhere: any = {
     ...leasePropertyWhere,
   };
-  if (startDate) {
-    invoiceWhere.invoice_date = { gte: startDate };
+  if (window) {
+    invoiceWhere.invoice_date = window;
   }
 
   const invoices = await prisma.invoice.findMany({
@@ -213,8 +270,8 @@ export async function getReportsData(propertyId: string = "ALL", dateRange: Date
   const ticketWhere: any = {
     ...ticketPropertyWhere,
   };
-  if (startDate) {
-    ticketWhere.created_at = { gte: startDate };
+  if (window) {
+    ticketWhere.created_at = window;
   }
 
   const tickets = await prisma.ticket.findMany({
@@ -329,8 +386,8 @@ export async function getReportsData(propertyId: string = "ALL", dateRange: Date
   const bookingWhere: any = {
     ...bookingPropertyWhere,
   };
-  if (startDate) {
-    bookingWhere.booking_date = { gte: startDate };
+  if (window) {
+    bookingWhere.booking_date = window;
   }
 
   const bookings = await prisma.booking.findMany({
@@ -394,8 +451,8 @@ export async function getReportsData(propertyId: string = "ALL", dateRange: Date
   const visitorWhere: any = {
     ...visitorPropertyWhere,
   };
-  if (startDate) {
-    visitorWhere.created_at = { gte: startDate };
+  if (window) {
+    visitorWhere.created_at = window;
   }
 
   const visitors = await prisma.visitor.findMany({

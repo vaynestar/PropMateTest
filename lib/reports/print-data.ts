@@ -1,8 +1,8 @@
 import "server-only";
 import prisma from "@/lib/prisma";
-import { getDateRangeBoundary, type DateRangeKey } from "@/lib/reports";
+import { resolveReportWindow, type DateRangeKey, type ReportWindow } from "@/lib/reports";
 import { getInvoiceDocSettings, docDate, docMoney } from "@/lib/invoice-document";
-import { todayDateMY } from "@/lib/short-date";
+import { todayDateMY, monthYear } from "@/lib/short-date";
 import { findReport, type LoadedReport, type ReportBlock } from "./catalog";
 
 /**
@@ -30,6 +30,8 @@ type Ctx = {
   propertyId: string;
   dateRange: DateRangeKey;
   start: Date | null;
+  /** The whole window, both ends, ready to spread onto a date column. */
+  window: ReportWindow | null;
   today: Date;
   money: (n: number) => string;
   pct: (n: number) => string;
@@ -75,16 +77,25 @@ const time = (d: Date | string) =>
 export async function loadReport(
   slug: string,
   propertyId: string,
-  dateRange: DateRangeKey
+  dateRange: DateRangeKey,
+  from?: string | null,
+  to?: string | null
 ): Promise<LoadedReport | null> {
   const def = findReport(slug);
   if (!def) return null;
 
   const settings = await getInvoiceDocSettings();
+  /*
+   * An "as at" report states today's position whatever the filter says, so it
+   * takes no window at all — printing a date range on an arrears list would be
+   * a lie about what was counted.
+   */
+  const resolved = resolveReportWindow(dateRange, from, to);
   const ctx: Ctx = {
     propertyId,
-    dateRange,
-    start: def.basis === "period" ? getDateRangeBoundary(dateRange) : null,
+    dateRange: resolved.dateRange,
+    start: def.basis === "period" ? resolved.start : null,
+    window: def.basis === "period" ? resolved.filter : null,
     today: todayDateMY(),
     money: (n) => docMoney(n, settings.currency),
     pct: (n) => `${Math.round(n)}%`,
@@ -135,7 +146,7 @@ async function collectionSummary(c: Ctx): Promise<Loaded> {
   const invoices = await prisma.invoice.findMany({
     where: {
       ...byLease(c.propertyId),
-      ...(c.start ? { invoice_date: { gte: c.start } } : {}),
+      ...(c.window ? { invoice_date: c.window } : {}),
     },
     select: {
       invoice_date: true,
@@ -167,7 +178,14 @@ async function collectionSummary(c: Ctx): Promise<Loaded> {
     const key = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur" })
       .format(inv.invoice_date)
       .slice(0, 7);
-    const label = docDate(inv.invoice_date).slice(3); // "Nov 2026"
+    /*
+     * Was `docDate(...).slice(3)`, which assumes a two-digit day. docDate does
+     * not pad: an invoice dated the 1st gives "1 Nov 2026", and cutting three
+     * characters off that leaves "ov 2026" — printed in the Month by month
+     * table of every billing report whose month opened with single-digit
+     * invoices. monthYear builds the label from the parts instead.
+     */
+    const label = monthYear(inv.invoice_date);
     const m = months.get(key) ?? { label, count: 0, billed: 0, collected: 0 };
     m.count += 1;
     m.billed += total;
@@ -357,7 +375,7 @@ async function paymentsReceived(c: Ctx): Promise<Loaded> {
   const tx = await prisma.paymentTransaction.findMany({
     where: {
       transaction_status: { in: PAID_TX },
-      ...(c.start ? { payment_date: { gte: c.start } } : {}),
+      ...(c.window ? { payment_date: c.window } : {}),
       invoice: byLease(c.propertyId),
     },
     select: {
@@ -518,7 +536,7 @@ async function helpdeskSummary(c: Ctx): Promise<Loaded> {
   const tickets = await prisma.ticket.findMany({
     where: {
       ...byTicket(c.propertyId),
-      ...(c.start ? { created_at: { gte: c.start } } : {}),
+      ...(c.window ? { created_at: c.window } : {}),
     },
     select: {
       ticket_category: true,
@@ -810,7 +828,7 @@ async function facilityUtilisation(c: Ctx): Promise<Loaded> {
   const bookings = await prisma.booking.findMany({
     where: {
       ...byFacility(c.propertyId),
-      ...(c.start ? { booking_date: { gte: c.start } } : {}),
+      ...(c.window ? { booking_date: c.window } : {}),
     },
     select: {
       booking_date: true,
@@ -933,7 +951,7 @@ async function visitorLog(c: Ctx): Promise<Loaded> {
   const visitors = await prisma.visitor.findMany({
     where: {
       ...byVisitor(c.propertyId),
-      ...(c.start ? { created_at: { gte: c.start } } : {}),
+      ...(c.window ? { created_at: c.window } : {}),
     },
     select: {
       visitor_name: true,

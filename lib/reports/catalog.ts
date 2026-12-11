@@ -132,6 +132,7 @@ export const RANGE_LABEL: Record<string, string> = {
   quarter: "Last 90 days",
   ytd: "Year to date",
   all: "All time",
+  custom: "Custom range",
 };
 
 /* ------------------------------------------------------------------ */

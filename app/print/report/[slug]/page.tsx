@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { getDateRangeBoundary, type DateRangeKey } from "@/lib/reports";
+import { resolveReportWindow, isDateRangeKey, type DateRangeKey } from "@/lib/reports";
 import { getInvoiceDocSettings, docDate } from "@/lib/invoice-document";
 import { getActivePropertyId } from "@/lib/property-context.server";
 import { todayDateMY } from "@/lib/short-date";
@@ -28,16 +28,14 @@ export const dynamic = "force-dynamic";
  */
 
 type Params = Promise<{ slug: string }>;
-type Query = Promise<{ propertyId?: string; dateRange?: string }>;
+type Query = Promise<{ propertyId?: string; dateRange?: string; from?: string; to?: string }>;
 
 async function resolve(params: Params, searchParams: Query) {
   const { slug } = await params;
   const sp = await searchParams;
   const propertyId = sp.propertyId ? sp.propertyId : (await getActivePropertyId()) ?? "ALL";
-  const dateRange = (
-    ["30d", "quarter", "ytd", "all"].includes(sp.dateRange || "") ? sp.dateRange : "ytd"
-  ) as DateRangeKey;
-  return { slug, propertyId, dateRange };
+  const dateRange = (isDateRangeKey(sp.dateRange) ? sp.dateRange : "ytd") as DateRangeKey;
+  return { slug, propertyId, dateRange, from: sp.from ?? null, to: sp.to ?? null };
 }
 
 export async function generateMetadata({
@@ -67,13 +65,13 @@ export default async function PrintOneReport({
   searchParams: Query;
 }) {
   const user = await requireUser(["Admin"]);
-  const { slug, propertyId, dateRange } = await resolve(params, searchParams);
+  const { slug, propertyId, dateRange, from: fromParam, to: toParam } = await resolve(params, searchParams);
 
   const def = findReport(slug);
   if (!def) notFound();
 
   const [report, settings, property] = await Promise.all([
-    loadReport(slug, propertyId, dateRange),
+    loadReport(slug, propertyId, dateRange, fromParam, toParam),
     getInvoiceDocSettings(),
     propertyId === "ALL"
       ? null
@@ -85,7 +83,10 @@ export default async function PrintOneReport({
   if (!report) notFound();
 
   const now = new Date();
-  const from = getDateRangeBoundary(dateRange);
+  const window = resolveReportWindow(dateRange, fromParam, toParam);
+  const from = window.start;
+  /* A custom range closes on the day the admin picked, not on today. */
+  const until = window.endExclusive ? new Date(window.endExclusive.getTime() - 86_400_000) : now;
   const scope = propertyId === "ALL" ? "All properties" : property?.property_name ?? "Unknown property";
   const issuer = settings.issuer || "PropMate Property Management";
 
@@ -96,7 +97,7 @@ export default async function PrintOneReport({
    */
   const coverage =
     def.basis === "period"
-      ? `${RANGE_LABEL[dateRange]}${from ? ` · ${docDate(from)} – ${docDate(now)}` : ` · up to ${docDate(now)}`}`
+      ? `${RANGE_LABEL[window.dateRange]}${from ? ` · ${docDate(from)} – ${docDate(until)}` : ` · up to ${docDate(now)}`}`
       : `Position as at ${docDate(todayDateMY())}`;
 
   const generated = `${docDate(now)}, ${new Intl.DateTimeFormat("en-GB", {

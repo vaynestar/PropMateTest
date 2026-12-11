@@ -5,7 +5,7 @@ import ScrollHint from "@/components/ui/ScrollHint";
 import ReportLibrary from "@/components/reports/ReportLibrary";
 import ReportShelf from "@/components/reports/ReportShelf";
 import { RANGE_LABEL } from "@/lib/reports/catalog";
-import { todayISOMY } from "@/lib/short-date";
+import { todayISOMY, dayMonth } from "@/lib/short-date";
 import { useRouter, useSearchParams } from "next/navigation";
 import OverviewReportView from "@/components/reports/OverviewReportView";
 import FinancialsReportView from "@/components/reports/FinancialsReportView";
@@ -18,6 +18,8 @@ interface AdminReportsClientProps {
   data: any;
   currentPropertyId: string;
   currentDateRange: string;
+  currentFrom?: string | null;
+  currentTo?: string | null;
 }
 
 const TABS = [
@@ -32,11 +34,29 @@ export default function AdminReportsClient({
   data,
   currentPropertyId,
   currentDateRange,
+  currentFrom = null,
+  currentTo = null,
 }: AdminReportsClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<string>("overview");
   const [isPending, startTransition] = useTransition();
+
+  /*
+   * The four presets all run to today, so until now there was no way to report
+   * on a window that has closed - last month, the quarter that ended, the span
+   * a committee is asking about. "Custom range" is the fifth option and the
+   * only one with an end date; the rest of the screen does not change.
+   */
+  const today = todayISOMY();
+  const [draftFrom, setDraftFrom] = useState(currentFrom ?? "");
+  const [draftTo, setDraftTo] = useState(currentTo ?? today);
+  const [pickingCustom, setPickingCustom] = useState(currentDateRange === "custom");
+
+  const customReady = Boolean(draftFrom && draftTo && draftFrom <= draftTo);
+  const customBackwards = Boolean(draftFrom && draftTo && draftFrom > draftTo);
+  const customApplied =
+    currentDateRange === "custom" && currentFrom === draftFrom && currentTo === draftTo;
 
   const propertyLabel =
     currentPropertyId === "ALL"
@@ -44,7 +64,11 @@ export default function AdminReportsClient({
       : data.properties?.find((p: any) => p.property_id === currentPropertyId)?.property_name ??
         "This property";
 
-  const handleFilterChange = (newPropertyId?: string, newDateRange?: string) => {
+  const handleFilterChange = (
+    newPropertyId?: string,
+    newDateRange?: string,
+    custom?: { from: string; to: string }
+  ) => {
     const propId = newPropertyId !== undefined ? newPropertyId : currentPropertyId;
     const range = newDateRange !== undefined ? newDateRange : currentDateRange;
 
@@ -55,10 +79,29 @@ export default function AdminReportsClient({
     if (range === "ytd") params.delete("dateRange");
     else params.set("dateRange", range);
 
+    if (range === "custom" && custom) {
+      params.set("from", custom.from);
+      params.set("to", custom.to);
+    } else {
+      params.delete("from");
+      params.delete("to");
+    }
+
     startTransition(() => {
       router.push(`/admin/reports?${params.toString()}`);
     });
   };
+
+  const applyCustom = () => {
+    if (!customReady) return;
+    handleFilterChange(undefined, "custom", { from: draftFrom, to: draftTo });
+  };
+
+  /* What the header and every printed sheet will say this report covers. */
+  const rangeLabel =
+    currentDateRange === "custom" && currentFrom && currentTo
+      ? `${dayMonth(currentFrom, true)} to ${dayMonth(currentTo, true)}`
+      : RANGE_LABEL[currentDateRange] ?? currentDateRange;
 
   // CSV Export Utility
   /*
@@ -166,7 +209,9 @@ export default function AdminReportsClient({
             <ReportLibrary
               propertyId={currentPropertyId}
               dateRange={currentDateRange}
-              rangeLabel={RANGE_LABEL[currentDateRange] ?? currentDateRange}
+              rangeLabel={rangeLabel}
+              from={currentFrom}
+              to={currentTo}
               propertyLabel={propertyLabel}
             />
           </>
@@ -193,13 +238,23 @@ export default function AdminReportsClient({
         </div>
 
         {/* Right: Date Range Selector */}
-        <div className="flex items-center gap-1 bg-surface-container-high p-1 rounded-xl border border-outline-variant/40 w-full sm:w-auto justify-between sm:justify-start">
+        <div className="flex items-center gap-1 rounded-xl border border-outline-variant/40 bg-surface-container-high p-1 w-full justify-between sm:w-auto sm:justify-start">
           {Object.entries(RANGE_LABEL).map(([id, label]) => ({ id, label })).map((r) => (
             <button
               type="button"
               key={r.id}
-              onClick={() => handleFilterChange(undefined, r.id)}
-              className={`inline-flex h-9 items-center rounded-lg px-3 text-xs font-semibold transition-all ${
+              onClick={() => {
+                if (r.id === "custom") {
+                  /* Opening the picker does not run the report. Nothing moves
+                     until there are two days and Apply is pressed. */
+                  setPickingCustom(true);
+                  return;
+                }
+                setPickingCustom(false);
+                handleFilterChange(undefined, r.id);
+              }}
+              aria-pressed={currentDateRange === r.id}
+              className={`inline-flex h-9 items-center rounded-lg px-3 text-xs font-semibold transition-colors ${
                 currentDateRange === r.id
                   ? "bg-primary text-on-primary shadow-xs"
                   : "text-on-surface-variant hover:text-white"
@@ -210,6 +265,69 @@ export default function AdminReportsClient({
           ))}
         </div>
       </div>
+
+      {/* The two days, revealed only when a custom range is being set. */}
+      {pickingCustom && (
+        <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-surface-container p-3.5 text-xs sm:flex-row sm:items-center sm:gap-4">
+          <div className="flex flex-1 flex-col gap-1.5 sm:max-w-[200px]">
+            <label htmlFor="report-from" className="font-semibold text-on-surface">
+              From
+            </label>
+            <input
+              id="report-from"
+              type="date"
+              value={draftFrom}
+              max={draftTo || today}
+              onChange={(e) => setDraftFrom(e.target.value)}
+              className="w-full rounded-xl border border-outline-variant/60 bg-surface-container-high px-3 py-2 text-xs text-white focus:border-primary focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-1 flex-col gap-1.5 sm:max-w-[200px]">
+            <label htmlFor="report-to" className="font-semibold text-on-surface">
+              To
+            </label>
+            <input
+              id="report-to"
+              type="date"
+              value={draftTo}
+              min={draftFrom || undefined}
+              onChange={(e) => setDraftTo(e.target.value)}
+              className="w-full rounded-xl border border-outline-variant/60 bg-surface-container-high px-3 py-2 text-xs text-white focus:border-primary focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={applyCustom}
+              disabled={!customReady || customApplied || isPending}
+              className={`${BTN.primary} h-9 disabled:cursor-not-allowed disabled:opacity-40`}
+            >
+              <span className="material-symbols-outlined text-[18px]">done</span>
+              {customApplied ? "Applied" : "Apply"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPickingCustom(false);
+                if (currentDateRange === "custom") handleFilterChange(undefined, "ytd");
+              }}
+              className={`${BTN.secondary} h-9`}
+            >
+              Cancel
+            </button>
+          </div>
+
+          <p className="text-[11px] text-on-surface-variant sm:ml-auto sm:max-w-[240px] sm:text-right">
+            {customBackwards
+              ? "The From day is after the To day."
+              : customReady
+              ? `Counts everything dated ${dayMonth(draftFrom, true)} to ${dayMonth(draftTo, true)}, both days included.`
+              : "Pick both days. Arrears and occupancy always show today's position, whatever window you choose."}
+          </p>
+        </div>
+      )}
 
       {/* Revalidation Loading Indicator */}
       {isPending && (
@@ -228,7 +346,9 @@ export default function AdminReportsClient({
       <ReportShelf
         propertyId={currentPropertyId}
         dateRange={currentDateRange}
-        rangeLabel={RANGE_LABEL[currentDateRange] ?? currentDateRange}
+        rangeLabel={rangeLabel}
+        from={currentFrom}
+        to={currentTo}
       />
 
       {/* Tab Navigation */}
