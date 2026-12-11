@@ -603,9 +603,23 @@ export default function AdminAnnouncementForm({
             <span className="material-symbols-outlined text-[16px]">
               {isPending ? "sync" : "check"}
             </span>
+            {/*
+              The button said "Post it to 48 households" and the line under it
+              said posting was immediate and could not be recalled - whatever
+              "Save as" was set to. Set it to Draft and both were untrue: the
+              row is written, residents are shown nothing, and the admin walks
+              away believing the notice went out. That is exactly what happened
+              to the notice titled "Testing" on 2026-12-11 (user: "i posted one
+              testing announcement, and resident home page not refelecting?").
+              The action now says what the chosen status actually does.
+            */}
             <span>
               {isPending
                 ? "Saving…"
+                : status === "Draft"
+                ? isEditing ? "Save draft" : "Save as draft"
+                : status === "Archived"
+                ? isEditing ? "Save changes" : "Save, archived"
                 : isEditing
                 ? "Save changes"
                 : households > 0
@@ -615,10 +629,18 @@ export default function AdminAnnouncementForm({
           </button>
         </div>
 
-        {/* The one thing the old form never said. */}
-        {!isEditing && (
-          <p className="pt-1 text-[11px] leading-relaxed text-on-surface-variant">
-            Posting is immediate. There is no recall — taking it down later does not unsee it.
+        {/* The one thing the old form never said - and only true of Published. */}
+        {status === "Published" ? (
+          !isEditing && (
+            <p className="pt-1 text-[11px] leading-relaxed text-on-surface-variant">
+              Posting is immediate. There is no recall — taking it down later does not unsee it.
+            </p>
+          )
+        ) : (
+          <p className="pt-1 text-[11px] leading-relaxed text-amber-300/90">
+            {status === "Draft"
+              ? "Saved for you only. Residents see nothing until you set this to Published."
+              : "Saved as archived. Residents will not see it."}
           </p>
         )}
         </form>

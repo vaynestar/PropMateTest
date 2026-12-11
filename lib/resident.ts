@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { dateKeyMY, invoiceState, todayKeyMY } from "@/lib/invoice-state";
+import { todayDateMY } from "@/lib/short-date";
 
 export type ResidentPortalData = {
   lease: Prisma.TenantLeaseGetPayload<{
@@ -145,8 +146,24 @@ export async function getResidentBookings(userId: string) {
 const NOTICE_RANK: Record<string, number> = { Urgent: 3, High: 2, Normal: 1, Low: 0 };
 
 export async function getLatestAnnouncement(propertyId: string) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  /*
+   * The Malaysian day, not the server's. This was `new Date()` with
+   * `setHours(0,0,0,0)` - LOCAL midnight - compared against `publish_date`,
+   * which is `@db.Date` and therefore sits at UTC midnight of the day it
+   * names. In Malaysia local midnight is 16:00Z the day before, so a notice
+   * published TODAY failed `publish_date <= today` and never reached the
+   * dashboard card; on Vercel (UTC) the same comparison hid it until 08:00
+   * Malaysian time instead. Reported 2026-12-11: "i posted one testing
+   * announcement, and resident home page not refelecting?" - and the notice
+   * board at /resident/announcements showed it all along, because
+   * `getResidentAnnouncements` already uses todayDateMY.
+   *
+   * This is DEV-244 and DEV-283 for the third time. `lib/announcements.ts`
+   * and `lib/announcement-status.ts` were both moved onto todayDateMY then;
+   * this function was missed both times, which is why the two halves of one
+   * feature disagreed about the same row again.
+   */
+  const today = todayDateMY();
 
   const candidates = await prisma.announcement.findMany({
     where: {

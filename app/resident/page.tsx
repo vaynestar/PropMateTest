@@ -303,7 +303,14 @@ export default async function ResidentDashboardPage() {
           <div className="flex justify-between items-center">
             <h2 className="font-title-lg text-title-lg text-on-surface flex items-center gap-2">
               <span className="material-symbols-outlined text-primary text-[20px]">campaign</span>
-              <span>Latest Announcement</span>
+              {/*
+                The card shows ONE notice, and a pinned one outranks a newer
+                one - deliberately (R14). But the heading said "Latest", so an
+                admin who had just posted something saw a notice from last week
+                and concluded the post had failed (user, 2026-12-11). The
+                heading now says which of the two it is showing.
+              */}
+              <span>{announcement.is_pinned ? "Pinned Announcement" : "Latest Announcement"}</span>
             </h2>
             <Link
               href="/resident/announcements"
