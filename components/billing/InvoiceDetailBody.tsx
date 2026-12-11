@@ -63,8 +63,61 @@ export default function InvoiceDetailBody({
     </div>
   );
 
+  const notice = detail.chaseNotice;
+  const finalNotice = notice?.kind === "final";
+
   return (
     <div className="flex w-full flex-col gap-stack-lg">
+      {/*
+        The notice the office has already sent about this unit (DEV-300).
+        First on the screen, above the amount, because it changes what the
+        resident is reading everything else for - and because the resident
+        arrived here by tapping that very notification, which until now
+        vanished the moment they did.
+
+        Rose for a final notice, amber for a reminder: the same two colours
+        the arrears screen and the notification chips use, so the severity
+        reads the same on both sides of the system.
+      */}
+      {notice && (
+        <div
+          role="alert"
+          className={`flex flex-col gap-2 rounded-xl border p-4 ${
+            finalNotice
+              ? "border-rose-500/50 bg-rose-500/[0.12]"
+              : "border-amber-500/45 bg-amber-500/[0.09]"
+          }`}
+        >
+          <p className="flex items-center gap-2">
+            <span
+              className={`material-symbols-outlined text-[18px] ${
+                finalNotice ? "text-rose-300" : "text-amber-300"
+              }`}
+            >
+              {finalNotice ? "gavel" : "notifications_active"}
+            </span>
+            <span
+              className={`text-sm font-extrabold uppercase tracking-wide ${
+                finalNotice ? "text-rose-200" : "text-amber-200"
+              }`}
+            >
+              {finalNotice ? "Final notice" : "Payment reminder"}
+            </span>
+            <span className="ml-auto shrink-0 text-[11px] font-medium text-on-surface-variant">
+              Sent {notice.sentOn}
+            </span>
+          </p>
+          {/* The notice's own words, in full. Nothing clamped, nothing cut:
+              this is the one place it can be read to the end. */}
+          <p className="text-xs leading-relaxed text-on-surface">{notice.message}</p>
+          {finalNotice && (
+            <p className="text-[11px] font-semibold text-rose-200">
+              Pay this bill, or contact the management office to agree an arrangement.
+            </p>
+          )}
+        </div>
+      )}
+
       <section className={`flex flex-col gap-4 rounded-xl ${inDialog ? "" : "glass-card p-5"}`}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -119,6 +172,7 @@ export default function InvoiceDetailBody({
         <section className={`flex flex-col gap-3 rounded-xl ${inDialog ? "" : "glass-card p-5"}`}>
           <h2 className="text-base font-semibold text-on-surface">Pay this bill</h2>
           <PaymentPanel
+            notice={notice}
             invoiceId={detail.invoiceId}
             amountLabel={detail.amountLabel}
             bank={detail.bank}

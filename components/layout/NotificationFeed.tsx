@@ -170,10 +170,23 @@ export default function NotificationFeed({ items }: { items: NotificationItem[] 
                       <span className="rounded-full border border-outline-variant/50 bg-surface-container-high px-1.5 py-0.5 text-[10px] font-semibold text-on-surface-variant">
                         {TYPE_LABEL[n.type] ?? n.type}
                       </span>
-                      {needsAction(n) && (
-                        <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                          Needs you
+                      {/*
+                        A final notice (CRITICAL) used to share the amber
+                        "Needs you" chip with every overdue bill, so the one
+                        message that is the step before the by-laws looked
+                        exactly like the one that is not (DEV-300).
+                      */}
+                      {n.urgency === "CRITICAL" ? (
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-rose-500/50 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                          <span className="material-symbols-outlined text-[11px]">priority_high</span>
+                          Act now
                         </span>
+                      ) : (
+                        needsAction(n) && (
+                          <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                            Needs you
+                          </span>
+                        )
                       )}
                     </span>
                   </span>

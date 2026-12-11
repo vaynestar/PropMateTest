@@ -289,8 +289,24 @@ export async function getResidentNotifications(): Promise<NotificationItem[]> {
   return getResidentNotificationsFor(user.userId);
 }
 
-/** The feed for one resident. Split out so it can be exercised without a session. */
-export async function getResidentNotificationsFor(userId: string): Promise<NotificationItem[]> {
+/**
+ * The feed for one resident. Split out so it can be exercised without a
+ * session.
+ *
+ * `full` is for the notifications PAGE (DEV-300). The page's own line says
+ * "Everything the office has sent you", and it was showing at most fifteen
+ * items with at most five from any one source — so a resident who had been
+ * sent six messages could not reach the sixth from anywhere in the app. The
+ * bell keeps the short list: it answers "is there anything I have to do?",
+ * and a popover is the wrong place for ninety rows.
+ */
+export async function getResidentNotificationsFor(
+  userId: string,
+  { full = false }: { full?: boolean } = {}
+): Promise<NotificationItem[]> {
+  // Per source, and overall. The bell's numbers are unchanged.
+  const take = full ? 40 : 5;
+  const cap = full ? 120 : 15;
   const user = { userId };
   const now = new Date();
   const days = (n: number) => new Date(now.getTime() - n * 86_400_000);
@@ -319,7 +335,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
         modified_at: { gte: days(14) },
       },
       orderBy: { modified_at: "desc" },
-      take: 5,
+      take,
     });
     moving.forEach((t) => {
       const onHold = t.status === "KIV";
@@ -362,7 +378,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
         ticket: { OR: [{ requester_id: user.userId }, { lease_id: { in: leaseIds } }] },
       },
       orderBy: { created_at: "desc" },
-      take: 5,
+      take,
       select: {
         comment_id: true,
         message_text: true,
@@ -378,7 +394,9 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
         title: `The office replied: ${c.ticket.title}`,
         // The reply itself, trimmed — a notification saying only "you have a
         // reply" makes the resident open the app to learn nothing.
-        message: body.length > 140 ? `${body.slice(0, 139)}…` : body,
+        // On the page the resident opened on purpose, a notice is not cut
+        // short; in the bell it still is (DEV-300).
+        message: full || body.length <= 140 ? body : `${body.slice(0, 139)}…`,
         timestamp: c.created_at,
         isRead: false,
         href: "/resident/maintenance",
@@ -394,7 +412,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
         resolved_at: { gte: days(14) },
       },
       orderBy: { resolved_at: "desc" },
-      take: 5,
+      take,
     });
     resolved.forEach((t) => {
       items.push({
@@ -414,7 +432,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
       const unpaid = await prisma.invoice.findMany({
         where: { lease_id: { in: leaseIds }, status: "Unpaid", issued_at: { not: null } },
         orderBy: { due_date: "asc" },
-        take: 10,
+        take: full ? 40 : 10,
       });
       unpaid.forEach((inv) => {
         const amount = `RM ${Number(inv.total_amount).toFixed(2)}`;
@@ -452,7 +470,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
           modified_at: { gte: days(14) },
         },
         orderBy: { modified_at: "desc" },
-        take: 5,
+        take,
       });
       voided.forEach((inv) => {
         items.push({
@@ -482,7 +500,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
         },
         include: { facility: { select: { facility_name: true } } },
         orderBy: { booking_date: "asc" },
-        take: 5,
+        take,
       });
       soon
         .filter((b) => new Date(b.end_time) > now)
@@ -515,7 +533,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
         },
         include: { facility: { select: { facility_name: true } } },
         orderBy: { modified_at: "desc" },
-        take: 5,
+        take,
       });
       cancelled.forEach((b) => {
         items.push({
@@ -540,7 +558,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
           check_in_time: { gte: new Date(now.getTime() - 12 * 3_600_000) },
         },
         orderBy: { check_in_time: "desc" },
-        take: 5,
+        take,
       });
       arrived.forEach((v) => {
         items.push({
@@ -576,7 +594,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
           invoice: { select: { invoice_no: true } },
         },
         orderBy: { reviewed_at: "desc" },
-        take: 5,
+        take,
       });
       reviewed.forEach((t) => {
         const ok = t.transaction_status === "Success";
@@ -604,7 +622,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
           expiry_date: { gte: today },
         },
         orderBy: { publish_date: "desc" },
-        take: 5,
+        take,
       });
       notices.forEach((a) => {
         const urgent = a.priority === "Urgent" || a.priority === "High";
@@ -635,7 +653,7 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
       const written = await prisma.notification.findMany({
         where: { user_id: user.userId },
         orderBy: { sent_at: "desc" },
-        take: 5,
+        take,
       });
       written.forEach((n) => {
         const chase =
@@ -656,5 +674,5 @@ export async function getResidentNotificationsFor(userId: string): Promise<Notif
     console.error("Error generating resident notifications:", err);
   }
 
-  return items.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime()).slice(0, 15);
+  return items.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime()).slice(0, cap);
 }

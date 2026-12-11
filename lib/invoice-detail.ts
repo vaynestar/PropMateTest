@@ -8,6 +8,7 @@ import {
 } from "@/lib/payment/payments";
 import { getPaymentInstructions } from "@/lib/settings";
 import { invoiceState, isSettled } from "@/lib/invoice-state";
+import { REMINDER_TYPES } from "@/lib/arrears-steps";
 import { rm } from "@/lib/money";
 import type { BankDetails, Submission } from "@/app/resident/invoices/[id]/PaymentPanel";
 
@@ -20,6 +21,27 @@ const day = (d: Date | string) => {
     .split("-")
     .map(Number);
   return `${dd} ${MONTHS[m - 1]} ${y}`;
+};
+
+/**
+ * A payment reminder or final notice the office has sent about this unit
+ * (DEV-300).
+ *
+ * The notice was only ever a row in the resident's notification list, where
+ * the bell clipped it to two lines and tapping it brought them here — to a
+ * bill that said nothing about it. So the strongest thing the office can say
+ * short of the by-laws was invisible at the exact moment the resident was
+ * deciding whether to pay (user, 2026-12-11: "nothing indicate the final
+ * notice on the payment").
+ *
+ * `message` is the notice's own full text, so this is also the first place in
+ * the app where it can be read to the end.
+ */
+export type ChaseNotice = {
+  kind: "final" | "reminder";
+  title: string;
+  message: string;
+  sentOn: string;
 };
 
 export type InvoiceDetail = {
@@ -40,6 +62,7 @@ export type InvoiceDetail = {
   submission: Submission | null;
   today: string;
   onlineEnabled: boolean;
+  chaseNotice: ChaseNotice | null;
 };
 
 /**
@@ -69,13 +92,43 @@ export async function getResidentInvoiceDetail(
   });
   if (!invoice) return null;
 
-  const [transactions, bank] = await Promise.all([
+  const unpaid = !isSettled(invoice.status);
+
+  const [transactions, bank, chase] = await Promise.all([
     prisma.paymentTransaction.findMany({
       where: { invoice_id: invoiceId },
       orderBy: { created_at: "desc" },
       select: SUBMISSION_FIELDS,
     }),
     getPaymentInstructions(),
+    /*
+     * The reminder is sent per TENANCY, not per invoice - one message about
+     * the whole arrears, however many invoices make it up (see
+     * sendArrearsReminders). So it is read off the lease and shown on each
+     * unpaid bill under it.
+     *
+     * Not on a settled bill. A resident who has just paid should not be met
+     * with a red warning about money they no longer owe; if other invoices on
+     * the tenancy are still outstanding, those carry it.
+     */
+    unpaid
+      ? prisma.notification.findFirst({
+          where: {
+            lease_id: invoice.lease_id,
+            notification_type: { in: [...REMINDER_TYPES] },
+          },
+          /*
+           * Newest first, and on a tie the final notice wins:
+           * "PAYMENT_FINAL_NOTICE" sorts before "PAYMENT_REMINDER", so `asc`
+           * breaks it the right way. Not hypothetical - the demo tenancy
+           * carries a reminder and a final notice sent the same day, and
+           * without the tiebreak which one the resident sees depends on
+           * millisecond ordering.
+           */
+          orderBy: [{ sent_at: "desc" }, { notification_type: "asc" }],
+          select: { notification_type: true, title: true, message: true, sent_at: true },
+        })
+      : null,
   ]);
 
   const latestManual = transactions.find((t) => t.payment_method === MANUAL_METHOD) ?? null;
@@ -112,7 +165,7 @@ export async function getResidentInvoiceDetail(
      * payment panel never rendered: the resident tapped Pay and arrived at a
      * bill with no way to pay it. Both belong to UAT residents (res3, res5).
      */
-    isUnpaid: !isSettled(invoice.status),
+    isUnpaid: unpaid,
     checking,
     /*
      * This read the server's midnight and ignored the payment under review,
@@ -141,5 +194,13 @@ export async function getResidentInvoiceDetail(
     submission,
     today: todayMY(),
     onlineEnabled: onlinePaymentsEnabled(),
+    chaseNotice: chase
+      ? {
+          kind: chase.notification_type === "PAYMENT_FINAL_NOTICE" ? "final" : "reminder",
+          title: chase.title,
+          message: chase.message,
+          sentOn: day(chase.sent_at),
+        }
+      : null,
   };
 }

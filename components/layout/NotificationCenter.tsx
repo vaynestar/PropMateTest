@@ -468,8 +468,14 @@ export default function NotificationCenter({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
+                          {/*
+                            A one-line `truncate` cut the title of the one
+                            message that must not be skimmed: "Final notice:
+                            RM 2,340.00 outstandi…". The title now wraps to two
+                            lines (DEV-300).
+                          */}
                           <h4
-                            className={`truncate text-xs ${
+                            className={`line-clamp-2 text-xs ${
                               isRead ? "font-medium text-on-surface-variant" : "font-bold text-white"
                             }`}
                           >
@@ -479,13 +485,34 @@ export default function NotificationCenter({
                             {whenLabel(notif.timestamp)}
                           </span>
                         </div>
-                        <p className={`mt-0.5 line-clamp-2 text-[11px] ${isRead ? "text-on-surface-variant/70" : "text-on-surface-variant"}`}>
+                        {/*
+                          Three lines, not two, and the row says so when there
+                          is more. The popover stays a summary on purpose - the
+                          full text is on the notifications page, and for an
+                          arrears notice also on the bill itself (DEV-300).
+                        */}
+                        <p className={`mt-0.5 line-clamp-3 text-[11px] ${isRead ? "text-on-surface-variant/70" : "text-on-surface-variant"}`}>
                           {notif.message}
                         </p>
                         {/* The category, on the row. The filters used to be
                             the only way to see it. */}
-                        <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-outline-variant/50 bg-surface-container-high px-1.5 py-0.5 text-[10px] font-semibold text-on-surface-variant">
-                          {TYPE_LABEL[notif.type] ?? notif.type}
+                        <span className="mt-1.5 inline-flex flex-wrap items-center gap-1">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-outline-variant/50 bg-surface-container-high px-1.5 py-0.5 text-[10px] font-semibold text-on-surface-variant">
+                            {TYPE_LABEL[notif.type] ?? notif.type}
+                          </span>
+                          {/*
+                            CRITICAL and HIGH both rendered as the same amber
+                            "Needs you", so a final notice looked like an
+                            overdue bill. A final notice is not a reminder with
+                            a stronger adjective; it is the step before the
+                            by-laws (DEV-300).
+                          */}
+                          {notif.urgency === "CRITICAL" && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full border border-rose-500/50 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                              <span className="material-symbols-outlined text-[11px]">priority_high</span>
+                              Act now
+                            </span>
+                          )}
                         </span>
                       </div>
                       {!isRead && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-primary" />}

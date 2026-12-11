@@ -14,7 +14,9 @@ export const dynamic = "force-dynamic";
  */
 export default async function ResidentNotificationsPage() {
   const user = await requireUser(["Resident"]);
-  const items = await getResidentNotificationsFor(user.userId);
+  // `full`: the bell's five-per-source cap is right for a popover and wrong
+  // for the page whose own line below promises everything (DEV-300).
+  const items = await getResidentNotificationsFor(user.userId, { full: true });
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">

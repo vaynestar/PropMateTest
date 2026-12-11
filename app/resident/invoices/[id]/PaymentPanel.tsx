@@ -6,6 +6,7 @@ import { fitUploadLimit, formatMb } from "@/lib/client/shrink-upload";
 import { FILE_TOO_LARGE_MESSAGE } from "@/lib/upload-limit";
 import { useRouter } from "next/navigation";
 import { payOnlineAction, withdrawProofAction, type PaymentActionState } from "./actions";
+import type { ChaseNotice } from "@/lib/invoice-detail";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 
@@ -33,6 +34,7 @@ export default function PaymentPanel({
   today,
   onlineEnabled,
   onChanged,
+  notice = null,
 }: {
   invoiceId: string;
   amountLabel: string;
@@ -47,6 +49,15 @@ export default function PaymentPanel({
    * passes this to refetch itself.
    */
   onChanged?: () => void;
+  /**
+   * The reminder or final notice already sent about this unit (DEV-300).
+   *
+   * The box at the top of the bill carries the notice's full text; this is
+   * the one line that follows the resident into the receipt step, because
+   * sending a receipt is the moment a final notice either stops or does not
+   * (user: "show a special notice in redbox ... trying to upload").
+   */
+  notice?: ChaseNotice | null;
 }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -230,8 +241,35 @@ export default function PaymentPanel({
       </div>
 
       {/* Proof */}
-      <div className="rounded-xl border border-outline-variant/50 bg-surface-container-high/30 p-4">
+      <div
+        className={`rounded-xl border p-4 ${
+          notice?.kind === "final"
+            ? "border-rose-500/50 bg-rose-500/[0.07]"
+            : "border-outline-variant/50 bg-surface-container-high/30"
+        }`}
+      >
         <h3 className="text-sm font-semibold text-on-surface">2 · Send your receipt</h3>
+
+        {/*
+          Carried into the step itself, not only shown at the top of the page.
+          A resident who has scrolled down to the file picker has the heading
+          off screen, and this is the step the notice is actually about.
+        */}
+        {notice?.kind === "final" && (
+          <p
+            role="alert"
+            className="mt-2 flex items-start gap-2 rounded-lg border border-rose-500/50 bg-rose-500/15 p-3 text-xs text-rose-100"
+          >
+            <span className="material-symbols-outlined shrink-0 text-[16px] leading-none text-rose-300">
+              gavel
+            </span>
+            <span>
+              <span className="block font-bold text-rose-200">This unit is under a final notice</span>
+              Send your receipt here, or contact the management office to agree an arrangement. Continued
+              non-payment is dealt with under the by-laws.
+            </span>
+          </p>
+        )}
 
         {waiting ? (
           <div role="status" className="mt-2 flex flex-col gap-2 text-xs">
