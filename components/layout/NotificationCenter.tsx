@@ -32,7 +32,7 @@ const COPY: Record<
   admin: {
     title: "Operational Alerts",
     empty: "No operational alerts for this filter",
-    footer: { href: "/admin", label: "View Command Center Pulse" },
+    footer: { href: "/admin", label: "View Dashboard" },
     filters: [
       { id: "ALL", label: "All" },
       { id: "URGENT", label: "Urgent" },
