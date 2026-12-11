@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { generateInvoicesAction, getInvoiceRunPlanAction } from "@/app/admin/invoices/actions";
+import {
+  generateInvoicesAction,
+  getInvoiceRunPlanAction,
+  issueInvoicesAction,
+} from "@/app/admin/invoices/actions";
 import { BTN, Money } from "@/components/admin/ui";
 import { backdropProps, useDialogDismiss } from "@/components/ui/useDialogDismiss";
 
@@ -26,8 +30,9 @@ import { backdropProps, useDialogDismiss } from "@/components/ui/useDialogDismis
  *      dated when and due when; the table of what will be created; and,
  *      under its own amber heading, **what will be skipped and why**, each
  *      with a link to the screen that fixes it.
- *   3. **Raise** — the outcome, with the same detail, and a way through to
- *      the invoices just created.
+ *   3. **Raise** — the outcome, with the same detail, a way through to the
+ *      invoices just created, and (DEV-299) the option to issue the whole run
+ *      on the spot instead of issuing thirty drafts one at a time.
  */
 
 type Plan = Awaited<ReturnType<typeof getInvoiceRunPlanAction>>;
@@ -78,7 +83,15 @@ export default function GenerateInvoicesButton() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [scope, setScope] = useState<"all" | "pick">("all");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [result, setResult] = useState<{ generated: number; message: string } | null>(null);
+  const [result, setResult] = useState<{
+    generated: number;
+    message: string;
+    ids: string[];
+  } | null>(null);
+  const [issuing, setIssuing] = useState(false);
+  const [issued, setIssued] = useState<{ issued: number; alreadyIssued: number; blocked: string[] } | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
 
   const [targetMonth, setTargetMonth] = useState(() => {
@@ -90,6 +103,7 @@ export default function GenerateInvoicesButton() {
     setOpen(false);
     setStep(0);
     setResult(null);
+    setIssued(null);
     setError(null);
     setScope("all");
   }, []);
@@ -152,13 +166,39 @@ export default function GenerateInvoicesButton() {
         chosen.map((c) => c.leaseId),
         targetDateIso()
       );
-      setResult({ generated: res.generated ?? chosen.length, message: res.message ?? "" });
+      setResult({
+        generated: res.generated ?? chosen.length,
+        message: res.message ?? "",
+        ids: res.generatedIds ?? [],
+      });
       setStep(2);
       router.refresh();
     } catch {
       setError("The run did not finish. Nothing was raised — try again.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  /*
+   * Issue everything this run created.
+   *
+   * Deliberately scoped to `result.ids` and not to "every draft in this
+   * month": an earlier run may have raised drafts that are being held back on
+   * purpose, and sweeping those up would be the wizard deciding something the
+   * admin did not ask it to.
+   */
+  const issueAll = async () => {
+    if (!result || result.ids.length === 0) return;
+    setIssuing(true);
+    setError(null);
+    try {
+      setIssued(await issueInvoicesAction(result.ids));
+      router.refresh();
+    } catch {
+      setError("Could not issue them. They are still drafts — try again, or issue them from the list.");
+    } finally {
+      setIssuing(false);
     }
   };
 
@@ -420,13 +460,49 @@ export default function GenerateInvoicesButton() {
                   </span>
                   <div>
                     <h3 className="text-xl font-extrabold text-on-surface">
-                      {result.generated} invoice{result.generated === 1 ? "" : "s"} raised
+                      {issued
+                        ? `${issued.issued} invoice${issued.issued === 1 ? "" : "s"} issued`
+                        : `${result.generated} invoice${result.generated === 1 ? "" : "s"} raised`}
                     </h3>
                     <p className="mx-auto mt-2 max-w-[42ch] text-sm leading-relaxed text-on-surface-variant">
-                      {monthLabel}, totalling <Money value={chosenTotal} />. They are drafts — nobody has
-                      been billed yet. Issue them from the invoice list when you are ready.
+                      {issued ? (
+                        <>
+                          {monthLabel}, totalling <Money value={chosenTotal} />. They are on the residents&rsquo;
+                          portals now, and their items are locked.
+                        </>
+                      ) : (
+                        <>
+                          {monthLabel}, totalling <Money value={chosenTotal} />. They are drafts — nobody has
+                          been billed yet.
+                        </>
+                      )}
                     </p>
                   </div>
+
+                  {/*
+                    The decision the admin is actually at, stated before the
+                    button that takes it. Issuing is the point of no return for
+                    editing (DEV-140), so the consequence is on screen rather
+                    than left to be discovered.
+                  */}
+                  {!issued && result.ids.length > 0 && (
+                    <p className="mx-auto max-w-[46ch] rounded-xl border border-outline-variant/60 bg-surface-container px-4 py-2.5 text-xs leading-relaxed text-on-surface-variant">
+                      Issuing puts all {result.ids.length} on the residents&rsquo; portals and locks the items.
+                      Leave them as drafts if any figure still needs checking — you can issue them from the
+                      invoice list one at a time.
+                    </p>
+                  )}
+
+                  {issued && (issued.alreadyIssued > 0 || issued.blocked.length > 0) && (
+                    <p className="mx-auto max-w-[46ch] rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-4 py-2.5 text-xs leading-relaxed text-amber-200">
+                      {issued.alreadyIssued > 0 &&
+                        `${issued.alreadyIssued} had already been issued and were left alone. `}
+                      {issued.blocked.length > 0 &&
+                        `${issued.blocked.join(", ")} ${
+                          issued.blocked.length === 1 ? "is voided and was" : "are voided and were"
+                        } not issued.`}
+                    </p>
+                  )}
                   {plan && plan.skipped.length > 0 && (
                     <p className="mx-auto max-w-[46ch] rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-4 py-2.5 text-xs leading-relaxed text-amber-200">
                       {plan.skipped.length} lease{plan.skipped.length === 1 ? " was" : "s were"} left out, as
@@ -480,14 +556,26 @@ export default function GenerateInvoicesButton() {
                 </>
               )}
 
-              {step === 2 && (
+              {step === 2 && result && (
                 <>
                   <button type="button" onClick={close} className={BTN.ghost}>
-                    Close
+                    {issued || result.ids.length === 0 ? "Close" : "Leave as drafts"}
                   </button>
-                  <Link href="/admin/invoices" onClick={close} className={BTN.primary}>
-                    Open the invoices
-                  </Link>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href="/admin/invoices"
+                      onClick={close}
+                      className={issued || result.ids.length === 0 ? BTN.primary : BTN.secondary}
+                    >
+                      Open the invoices
+                    </Link>
+                    {!issued && result.ids.length > 0 && (
+                      <button type="button" disabled={issuing} onClick={issueAll} className={BTN.primary}>
+                        <span className="material-symbols-outlined text-[18px]">send</span>
+                        {issuing ? "Issuing…" : `Issue all ${result.ids.length}`}
+                      </button>
+                    )}
+                  </div>
                 </>
               )}
             </div>

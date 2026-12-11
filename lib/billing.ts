@@ -258,7 +258,9 @@ export async function generateInvoicesForLeases(
   propertyId?: string | null
 ) {
   if (leaseIds.length === 0) {
-    return { generated: 0, message: "No leases selected." };
+    // Same shape as the real return, so the caller does not have to narrow a
+    // union to read `generatedIds`.
+    return { generated: 0, generatedIds: [] as string[], message: "No leases selected." };
   }
 
   /*
@@ -349,7 +351,7 @@ export async function generateInvoicesForLeases(
    */
   const lockKey = `invoice-run:${invoiceNoPrefix}`;
 
-  const { created, skipped, duplicates } = await prisma.$transaction(
+  const { created, createdIds, skipped, duplicates } = await prisma.$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
@@ -372,6 +374,18 @@ export async function generateInvoicesForLeases(
 
       let counter = existingCount;
       let created = 0;
+      /*
+       * The ids of the invoices this run writes, in the order they are
+       * written.
+       *
+       * The caller used to get a count and nothing else, which was enough
+       * while issuing was always a separate trip to the invoice list. The
+       * wizard now offers to issue the run straight away (DEV-299), and
+       * "issue what this run just created" cannot be expressed as a query:
+       * re-reading the month would also pick up invoices an earlier run
+       * raised and deliberately left as drafts.
+       */
+      const createdIds: string[] = [];
       const skipped: { lease_id: string; label: string }[] = [];
       const duplicates: { lease_id: string; label: string }[] = [];
 
@@ -432,7 +446,8 @@ export async function generateInvoicesForLeases(
     counter += 1;
     const invoiceNo = `${invoiceNoPrefix}-${String(counter).padStart(3, "0")}`;
 
-    await tx.invoice.create({
+    const made = await tx.invoice.create({
+      select: { invoice_id: true },
       data: {
         lease_id: lease.lease_id,
         invoice_no: invoiceNo,
@@ -445,9 +460,10 @@ export async function generateInvoicesForLeases(
       },
     });
     created += 1;
+    createdIds.push(made.invoice_id);
   }
 
-      return { created, skipped, duplicates };
+      return { created, createdIds, skipped, duplicates };
     },
     // A run covers every active tenancy in a property - thirty on the UAT
     // property - and each invoice writes its detail lines too.
@@ -480,6 +496,7 @@ export async function generateInvoicesForLeases(
 
   return {
     generated: created,
+    generatedIds: createdIds,
     skipped: skipped.length,
     skippedLeases: skipped,
     duplicates: duplicates.length,

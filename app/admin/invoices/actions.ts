@@ -398,3 +398,44 @@ export async function unlockInvoiceAction(state: any, formData: FormData) {
     return { error: error.message || "Could not unlock the invoice" };
   }
 }
+
+
+/**
+ * Issue a set of drafts in one go (DEV-299).
+ *
+ * The run wizard raises a month's invoices and then told the admin to go to
+ * the invoice list and issue them one at a time — thirty invoices, thirty
+ * password-free but separate clicks, on the one screen where the whole point
+ * was that the month is handled as a batch. Issuing is still a deliberate act;
+ * it is the *repetition* that was the problem, not the decision.
+ *
+ * Only drafts move. An invoice that is already issued, or voided, is reported
+ * back rather than touched — the caller hands over the ids its own run just
+ * created, but ids come from the client and another admin may have issued or
+ * voided one in between.
+ */
+export async function issueInvoicesAction(invoiceIds: string[]) {
+  const user = await requireUser(["Admin"]);
+  const ids = [...new Set(invoiceIds.filter(Boolean))];
+  if (ids.length === 0) return { issued: 0, alreadyIssued: 0, blocked: [] as string[] };
+
+  const invoices = await prisma.invoice.findMany({
+    where: { invoice_id: { in: ids } },
+    select: { invoice_id: true, invoice_no: true, issued_at: true, status: true },
+  });
+
+  const toIssue = invoices.filter((i) => !i.issued_at && i.status !== "Inactive");
+  const alreadyIssued = invoices.filter((i) => i.issued_at).length;
+  const blocked = invoices.filter((i) => !i.issued_at && i.status === "Inactive").map((i) => i.invoice_no);
+
+  if (toIssue.length > 0) {
+    await prisma.invoice.updateMany({
+      where: { invoice_id: { in: toIssue.map((i) => i.invoice_id) } },
+      data: { issued_at: new Date(), modified_by: user.userId },
+    });
+  }
+
+  revalidatePath("/admin/invoices");
+  revalidatePath("/admin/billing");
+  return { issued: toIssue.length, alreadyIssued, blocked };
+}
